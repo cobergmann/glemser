@@ -1,0 +1,116 @@
+# Quickstart: Exam-Driven Flashcards
+
+**Phase 1 output** | **Date**: 2026-11-13 | **Plan**: [plan.md](./plan.md)
+
+Setup for a working local instance and a deployed one. The implementation pull request must
+copy the substance of this into `README.md` — the constitution requires setup docs to land
+with the code that needs them.
+
+## Prerequisites
+
+- Node.js 24 LTS (`ts-fsrs` v6 requires `>=24.0.0`)
+- pnpm
+- A Supabase project
+- A Google Cloud OAuth 2.0 client
+- The Supabase CLI, for migrations
+
+## Environment variables
+
+`.env.local` for development, Vercel project settings for deployment. An `.env.example`
+with these keys and no values is committed; `.env*` is otherwise git-ignored.
+
+| Variable | Purpose |
+| --- | --- |
+| `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase anon key; safe in the browser because RLS gates every table |
+| `NEXT_PUBLIC_SITE_URL` | Origin used to build the OAuth redirect (`http://localhost:3000` locally) |
+
+There is deliberately no service-role key. Every operation runs as the signed-in learner so
+that RLS is the single enforcement point; a service-role key in the application would bypass
+the policies the constitution requires.
+
+## Google sign-in
+
+1. In Google Cloud, create an OAuth 2.0 Web client.
+2. Authorised redirect URI: `https://<project-ref>.supabase.co/auth/v1/callback`.
+3. In Supabase, Authentication → Providers → Google: paste the client ID and secret.
+4. Disable every other provider, including email/password and magic links, so FR-034 holds at
+   the service.
+5. Authentication → URL Configuration → Redirect URLs: add `http://localhost:3000/**` and the
+   production origin.
+
+## Database
+
+```bash
+supabase link --project-ref <project-ref>
+supabase db push
+```
+
+Each migration under `supabase/migrations/` creates its table together with its RLS policy and
+indexes. After pushing, confirm no table is left unprotected:
+
+```sql
+select relname
+from pg_class
+where relnamespace = 'public'::regnamespace
+  and relkind = 'r'
+  and not relrowsecurity;
+```
+
+That query must return zero rows. It belongs in CI.
+
+## Run it
+
+```bash
+pnpm install
+pnpm dev
+```
+
+Then sign in with Google at `http://localhost:3000`.
+
+## Tests
+
+```bash
+pnpm test
+```
+
+Vitest, covering what the constitution names: the exam clamp, due-queue ordering, pace
+arithmetic, import idempotence and the day boundary. These run against plain functions in
+`lib/` with no database. The `confident` and `covered` predicates are defined in SQL, so
+they are covered by the database tests alongside the RLS checks.
+
+```bash
+pnpm test:e2e
+```
+
+Playwright, one journey per user story, against a local instance with a seeded deck.
+
+## First run with real data
+
+1. Sign in.
+2. Import `flashcards_2026-11-10.csv` — 144 cards, four subjects, 29 chapters, all unseen.
+3. Set exam dates in Settings: COMP0066 Programming → 2026-12-14, COMP0068 CA&OS →
+   2026-12-15. Leave COMP0070 and COMP0178 blank until the May dates are published.
+4. Confirm the entry screen shows a daily target of roughly four unseen cards plus whatever is
+   due, and that COMP0066 and COMP0068 cards are offered before the other two subjects.
+
+Each Wednesday thereafter, import that week's file. It contains only new cards, and importing
+it twice is a no-op.
+
+## Deploy
+
+```bash
+vercel link
+vercel env add NEXT_PUBLIC_SUPABASE_URL
+vercel env add NEXT_PUBLIC_SUPABASE_ANON_KEY
+vercel env add NEXT_PUBLIC_SITE_URL
+```
+
+Set the Node.js version to 24.x in Vercel project settings, and pin it in `package.json`:
+
+```json
+{ "engines": { "node": ">=24" } }
+```
+
+After the first deployment, add the production origin to Supabase's redirect URLs, then install
+the app to the phone home screen and confirm it resumes signed in.
