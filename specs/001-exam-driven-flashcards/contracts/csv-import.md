@@ -20,13 +20,13 @@ id,subject,chapter,question,answer
 
 ## Columns
 
-| Column | Type | Rules |
-| --- | --- | --- |
-| `id` | integer | Required. Unique across all imports, for all time, and never reused. The permanent identity of the card. |
-| `subject` | text | Required. Created on first sight; matched thereafter by exact name per learner. |
-| `chapter` | text | Required. Created on first sight within its subject. |
-| `question` | text | Required, non-blank after trimming. Markdown with inline code permitted. |
-| `answer` | text | Required, non-blank after trimming. Markdown with inline code permitted. |
+| Column     | Type    | Rules                                                                                                    |
+| ---------- | ------- | -------------------------------------------------------------------------------------------------------- |
+| `id`       | integer | Required. Unique across all imports, for all time, and never reused. The permanent identity of the card. |
+| `subject`  | text    | Required. Created on first sight; matched thereafter by exact name per learner.                          |
+| `chapter`  | text    | Required. Created on first sight within its subject.                                                     |
+| `question` | text    | Required, non-blank after trimming. Markdown with inline code permitted.                                 |
+| `answer`   | text    | Required, non-blank after trimming. Markdown with inline code permitted.                                 |
 
 Validated with a Zod schema in `lib/import/parse.ts`. Unknown extra columns are ignored
 rather than rejected, so an upstream addition does not break a Wednesday import.
@@ -45,11 +45,11 @@ The learner is told which of these it was.
 
 Each data row ends in exactly one outcome, counted and reported per FR-006:
 
-| Outcome | Condition | Effect |
-| --- | --- | --- |
-| **added** | `id` not present for this learner, row valid | Card created unseen, with an initial FSRS state from `scheduler.newCard()`. A `subjects` or `chapters` row is created if the name is new. |
-| **skipped** | `id` already present for this learner | Nothing changes — not the card content, not its scheduling state, not its history. |
-| **rejected** | `id` missing or non-integer; `question` or `answer` blank; `subject` or `chapter` blank; duplicate `id` within the same file | Row not imported. Reported with its `id` (or line number, when the `id` itself is unusable) and the reason. |
+| Outcome      | Condition                                                                                                                    | Effect                                                                                                                                    |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| **added**    | `id` not present for this learner, row valid                                                                                 | Card created unseen, with an initial FSRS state from `scheduler.newCard()`. A `subjects` or `chapters` row is created if the name is new. |
+| **skipped**  | `id` already present for this learner                                                                                        | Nothing changes — not the card content, not its scheduling state, not its history.                                                        |
+| **rejected** | `id` missing or non-integer; `question` or `answer` blank; `subject` or `chapter` blank; duplicate `id` within the same file | Row not imported. Reported with its `id` (or line number, when the `id` itself is unusable) and the reason.                               |
 
 Re-importing a file therefore reports every row as skipped and changes nothing, which is
 FR-003 and SC-006.

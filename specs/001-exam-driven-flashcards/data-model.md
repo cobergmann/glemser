@@ -7,17 +7,17 @@ migration file as the table, per the constitution's workflow rules.
 
 ## Entity mapping
 
-| Spec entity | Table | Note |
-| --- | --- | --- |
-| Learner | `learner_settings` (+ `auth.users`) | Identity is Supabase Auth; this table holds the timezone that defines "today". |
-| Subject | `subjects` | Derived from imported data; holds the optional exam date. |
-| Chapter | `chapters` | Derived from imported data. |
-| Card | `cards` | `external_id` is the CSV `id` and the permanent identity. |
-| Scheduling State | `card_states` | One row per card; FSRS state kept opaque as `jsonb`. |
-| Review | `reviews` | Append-only; one row per grading event. |
-| Session | not a table | A session is a client-side run; its summary is computed from `reviews`. |
-| Import Batch | `import_batches` | What each upload added, skipped and rejected. |
-| Daily Activity | `daily_activity` view | Derived from `reviews`, never stored (Principle V). |
+| Spec entity      | Table                               | Note                                                                           |
+| ---------------- | ----------------------------------- | ------------------------------------------------------------------------------ |
+| Learner          | `learner_settings` (+ `auth.users`) | Identity is Supabase Auth; this table holds the timezone that defines "today". |
+| Subject          | `subjects`                          | Derived from imported data; holds the optional exam date.                      |
+| Chapter          | `chapters`                          | Derived from imported data.                                                    |
+| Card             | `cards`                             | `external_id` is the CSV `id` and the permanent identity.                      |
+| Scheduling State | `card_states`                       | One row per card; FSRS state kept opaque as `jsonb`.                           |
+| Review           | `reviews`                           | Append-only; one row per grading event.                                        |
+| Session          | not a table                         | A session is a client-side run; its summary is computed from `reviews`.        |
+| Import Batch     | `import_batches`                    | What each upload added, skipped and rejected.                                  |
+| Daily Activity   | `daily_activity` view               | Derived from `reviews`, never stored (Principle V).                            |
 
 ## Schema
 

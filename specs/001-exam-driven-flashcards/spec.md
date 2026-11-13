@@ -21,17 +21,17 @@ non-negotiable."
 
 One learner. Four subjects, two of them examined within a month of this spec:
 
-| Subject | Cards today | Exam |
-| --- | --- | --- |
-| COMP0066 Programming | 53 | 2026-12-14 |
-| COMP0068 CA&OS | 43 | 2026-12-15 |
-| COMP0070 Algorithmics | 26 | May 2027 (date TBD) |
-| COMP0178 Databases | 22 | May 2027 (date TBD) |
+| Subject               | Cards today | Exam                |
+| --------------------- | ----------- | ------------------- |
+| COMP0066 Programming  | 53          | 2026-12-14          |
+| COMP0068 CA&OS        | 43          | 2026-12-15          |
+| COMP0070 Algorithmics | 26          | May 2027 (date TBD) |
+| COMP0178 Databases    | 22          | May 2027 (date TBD) |
 
 144 cards exist now across 29 chapters. A further CSV of new cards arrives every
 Wednesday. There are roughly four Wednesdays before the December exams.
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing _(mandatory)_
 
 ### User Story 1 - Study what is due, exam first (Priority: P1)
 
@@ -214,7 +214,7 @@ the grades given.
 
 - **Connectivity drops mid-session** (the tube): grades given while the connection is
   down are buffered and flushed on reconnection; the learner is shown an unobtrusive
-  "not saved yet" state and is never silently robbed of work. Study cannot *start*
+  "not saved yet" state and is never silently robbed of work. Study cannot _start_
   without a connection.
 - **Backlog larger than the days remaining allow**: covering the 96 December cards plus
   roughly four more imports needs about eight cards a day, which is comfortable — but a
@@ -236,7 +236,7 @@ the grades given.
 - **Suspended or flagged cards** are excluded from the due queue but still counted as not
   confident in readiness figures.
 
-## Requirements *(mandatory)*
+## Requirements _(mandatory)_
 
 ### Functional Requirements
 
@@ -271,8 +271,12 @@ the grades given.
   completed card is lost if a session is abandoned.
 - **FR-014**: System MUST hold, per card, the scheduling state FSRS requires, and the
   full review history.
-- **FR-015**: System MUST clamp a card's next review date to its subject's exam date when
-  FSRS would schedule it later, and MUST NOT clamp below a one-day minimum interval.
+- **FR-015**: System MUST constrain a card's next review so that it falls no later than the
+  start of its subject's exam day, whenever at least one whole day remains before that
+  moment. A review taken within the final 24 hours is subject to a one-day minimum
+  interval, so it falls after the exam has begun; by then there is no revision left to
+  schedule, and this is the documented limit of the guarantee rather than an exception to
+  it.
 - **FR-016**: System MUST order the due queue by exam proximity: the subject with the
   nearest future exam first, then remaining subjects, then subjects whose exam has passed.
 - **FR-017**: Within a subject, System MUST present lapsed cards before cards due longest,
@@ -287,7 +291,7 @@ the grades given.
 
 - **FR-021**: Users MUST be able to set, change and clear an exam date per subject.
 - **FR-022**: System MUST show, per subject, the days remaining until its exam.
-- **FR-023**: System MUST define a card as *confident* when its current scheduling
+- **FR-023**: System MUST define a card as _confident_ when its current scheduling
   interval is 21 days or longer and its most recent review was not a lapse.
 - **FR-024**: System MUST show, per subject and per chapter, how many cards are confident
   and how many remain, as a proportion and not only as a number.
@@ -359,15 +363,17 @@ the grades given.
 - **Daily Activity**: per learner per day, reviews completed and target met, backing the
   streak and the target ring.
 
-## Success Criteria *(mandatory)*
+## Success Criteria _(mandatory)_
 
 ### Measurable Outcomes
 
 - **SC-001**: Every unsuspended COMP0066 and COMP0068 card receives at least one review
   in the seven days before its exam, provided the learner meets the displayed daily
   target.
-- **SC-002**: No review is ever scheduled after its subject's exam date — zero exceptions
-  across the full review history.
+- **SC-002**: Across the full review history, every review taken more than 24 hours before
+  its subject's exam day begins is scheduled to recur before that exam — zero exceptions.
+  Reviews taken inside the final 24 hours are excluded, because the one-day minimum
+  interval in FR-015 necessarily carries them past the exam.
 - **SC-003**: From opening the application on a phone, the learner is grading the first
   card within three taps and ten seconds.
 - **SC-004**: A ten-card due session can be completed one-handed in under two minutes.

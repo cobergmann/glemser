@@ -8,3 +8,8 @@ build/
 !.env.example
 .DS_Store
 *.log
+next-env.d.ts
+*.tsbuildinfo
+/playwright-report/
+/test-results/
+/.playwright/

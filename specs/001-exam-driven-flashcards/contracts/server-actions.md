@@ -9,7 +9,7 @@ database enforces ownership through RLS, so no operation takes a learner id.
 ## Shared types
 
 ```ts
-type Grade = 1 | 2 | 3 | 4            // Again, Hard, Good, Easy — ts-fsrs Rating
+type Grade = 1 | 2 | 3 | 4 // Again, Hard, Good, Easy — ts-fsrs Rating
 type SessionMode = 'scheduled' | 'drill'
 
 type QueuedCard = {
@@ -19,15 +19,15 @@ type QueuedCard = {
   question: string
   answer: string
   flagged: boolean
-  dueAt: string | null                // null for a card never scheduled
+  dueAt: string | null // null for a card never scheduled
 }
 
 type GradeEvent = {
-  clientReviewId: string              // UUID minted on the device
+  clientReviewId: string // UUID minted on the device
   cardId: string
   grade: Grade
   mode: SessionMode
-  reviewedAt: string                  // ISO 8601, from the device clock
+  reviewedAt: string // ISO 8601, from the device clock
 }
 ```
 
@@ -78,8 +78,8 @@ type SubjectReadiness = {
   total: number
   confident: number
   covered: number
-  requiredPace: number | null         // null when no exam date
-  shortfall: boolean                  // requiredPace exceeds the practical ceiling
+  requiredPace: number | null // null when no exam date
+  shortfall: boolean // requiredPace exceeds the practical ceiling
 }
 ```
 
@@ -97,7 +97,7 @@ Seven entries, review volume per upcoming day (FR-027).
 type SessionSummary = {
   mode: SessionMode
   reviewed: number
-  accuracy: number                    // share graded Good or Easy
+  accuracy: number // share graded Good or Easy
   subjectsTouched: string[]
   readinessDelta: { subject: string; confidentBefore: number; confidentAfter: number }[]
 }
@@ -112,10 +112,10 @@ The hot path. Persists one grading event and, for `mode: 'scheduled'`, advances 
 ```ts
 type GradeResult = {
   cardId: string
-  nextDueAt: string                   // ISO 8601
+  nextDueAt: string // ISO 8601
   scheduledDays: number
-  clamped: boolean                    // the exam date shortened this interval
-  repeatInSession: boolean            // true when grade === 1 (FR-018)
+  clamped: boolean // the exam date shortened this interval
+  repeatInSession: boolean // true when grade === 1 (FR-018)
 }
 ```
 
@@ -186,10 +186,10 @@ history as JSON, with the CSV columns intact so the deck can be reconstructed (F
 
 ## Errors
 
-| Condition | Result |
-| --- | --- |
-| Not signed in | Redirect to sign-in; no partial write. |
-| `cardId` not owned by the learner | RLS yields no row; operation fails with a not-found error and writes nothing. |
-| Duplicate `clientReviewId` | Treated as success, reported under `alreadyApplied`. |
+| Condition                                       | Result                                                                                           |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Not signed in                                   | Redirect to sign-in; no partial write.                                                           |
+| `cardId` not owned by the learner               | RLS yields no row; operation fails with a not-found error and writes nothing.                    |
+| Duplicate `clientReviewId`                      | Treated as success, reported under `alreadyApplied`.                                             |
 | `reviewedAt` in the future by more than an hour | Clamped to server time and recorded as such; a wrong device clock must not corrupt the schedule. |
-| Malformed CSV | Whole-file rejection with the reason. |
+| Malformed CSV                                   | Whole-file rejection with the reason.                                                            |

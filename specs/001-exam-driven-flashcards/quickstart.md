@@ -12,18 +12,22 @@ with the code that needs them.
 - pnpm
 - A Supabase project
 - A Google Cloud OAuth 2.0 client
-- The Supabase CLI, for migrations
+
+The Supabase CLI is a dev dependency (`supabase@3.1.0`), not a global install, so it is
+pinned per project and arrives with `pnpm install`. Run it as `pnpm supabase …`. Installing it
+globally with `npm install -g supabase` is unsupported by Supabase and `npm install supabase`
+inside this pnpm project fails outright.
 
 ## Environment variables
 
 `.env.local` for development, Vercel project settings for deployment. An `.env.example`
 with these keys and no values is committed; `.env*` is otherwise git-ignored.
 
-| Variable | Purpose |
-| --- | --- |
-| `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase anon key; safe in the browser because RLS gates every table |
-| `NEXT_PUBLIC_SITE_URL` | Origin used to build the OAuth redirect (`http://localhost:3000` locally) |
+| Variable                        | Purpose                                                                   |
+| ------------------------------- | ------------------------------------------------------------------------- |
+| `NEXT_PUBLIC_SUPABASE_URL`      | Supabase project URL                                                      |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase anon key; safe in the browser because RLS gates every table      |
+| `NEXT_PUBLIC_SITE_URL`          | Origin used to build the OAuth redirect (`http://localhost:3000` locally) |
 
 There is deliberately no service-role key. Every operation runs as the signed-in learner so
 that RLS is the single enforcement point; a service-role key in the application would bypass
@@ -41,10 +45,24 @@ the policies the constitution requires.
 
 ## Database
 
+`pnpm supabase init` has already created `supabase/config.toml`, so a fresh checkout needs only
+to authenticate and link. These are three separate commands — the CLI treats a second command
+pasted on the same line as positional arguments and rejects it:
+
 ```bash
-supabase link --project-ref <project-ref>
-supabase db push
+pnpm supabase login
 ```
+
+```bash
+pnpm supabase link --project-ref <project-ref>
+```
+
+```bash
+pnpm supabase db push
+```
+
+`login` opens a browser to authorise the CLI against your Supabase account, so it is the one
+step that cannot be automated.
 
 Each migration under `supabase/migrations/` creates its table together with its RLS policy and
 indexes. After pushing, confirm no table is left unprotected:

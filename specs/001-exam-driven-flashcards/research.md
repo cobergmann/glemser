@@ -67,6 +67,14 @@ known shape instead of a schema change — Principle VI's "migrations, not reset
 **Rejected — a column per FSRS field**: couples the schema to one model version, and the
 application does not query on any of those fields.
 
+**Found during T018**: `ts-fsrs` rejects a card whose `dueAt` and `lastReviewAt` have become
+strings, with `Expected valid Date fields` — which is exactly what a round trip through
+`jsonb` does to them. Every card is therefore rehydrated by `hydrateFsrsCard` before being
+handed back to the library, and there is a test that stores a card as JSON, reloads it and
+reviews it. The model version is also pinned explicitly to FSRS-7 rather than left to the
+library's default, so the stored card shape is fixed by this application and not by a future
+release.
+
 ## R5. Streak, readiness and mastery figures
 
 **Decision**: derive them in SQL views over `reviews` and `card_states`.
@@ -154,6 +162,44 @@ The deck's mathematics is ASCII (`2^n`, `16^k`, `2^(n-1) - 1`) and reads correct
 so KaTeX would add a dependency and a rendering mode for no gain (FR-009). Sanitisation stays
 even though the learner authors their own CSV, because the import path is the one place
 untrusted text could enter.
+
+## R14. TypeScript and ESLint versions
+
+**Decision**: TypeScript 6.0.3 and ESLint 10.15.0.
+
+Found while executing T001, and recorded here because it contradicts this plan's first draft.
+TypeScript 7.0.2 is the current release, but `typescript-eslint` 8.72 declares
+`typescript: ">=4.8.4 <6.1.0"` and throws on load against TS 7 — which takes `eslint-config-next`
+down with it, since that config imports it. Linting is a constitution workflow gate, so the
+compiler yields to the linter until `typescript-eslint` ships TS 7 support.
+
+ESLint 10 rather than 9: `eslint-config-next` 16 accepts `eslint >=9.0.0` and exports native
+flat configs, so no `FlatCompat` shim is needed, and npm marks the 9.x line deprecated. Verified
+by a clean `pnpm lint` run.
+
+**Rejected — keeping TypeScript 7 and dropping `next/typescript`**: would silence the
+TypeScript lint rules entirely to keep a version number current.
+
+**Rejected — running TS 6 side by side for the linter only**: two compiler versions in one
+project for no benefit the application can feel.
+
+**Revisit** when `typescript-eslint` supports TS 7
+([typescript-eslint#10940](https://github.com/typescript-eslint/typescript-eslint/issues/10940)).
+
+## R15. Import logic stays pure
+
+**Decision**: `lib/import/apply.ts` exports `planImport`, which computes what an import would
+do — added, skipped, rejected — from the parsed rows and the set of ids already held. It does
+not touch the database. The insert belongs to the Server Action in T037.
+
+tasks.md described `apply.ts` as performing the idempotent insert. Written that way it could
+only be tested against a live database, while the constitution requires import idempotence to
+be proven by a unit test and plan.md requires `lib/` to hold plain functions with no database
+imports. Purity satisfies all three: SC-006 is now a test that imports a file, feeds the
+resulting ids back in, and asserts the second pass adds nothing.
+
+The `unique (learner_id, external_id)` constraint stays as the guarantee of last resort, so
+two concurrent imports cannot defeat it.
 
 ## Open question carried from the spec
 

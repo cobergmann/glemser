@@ -26,15 +26,15 @@ Single Next.js application at the repository root, per plan.md: `app/`, `lib/`,
 
 **Purpose**: a buildable, deployable, empty application
 
-- [ ] T001 Scaffold Next.js 16.4 with TypeScript, App Router and Tailwind 4 at the repository
+- [x] T001 Scaffold Next.js 16.4 with TypeScript, App Router and Tailwind 4 at the repository
       root; set `engines.node` to `>=24` in `package.json`
-- [ ] T002 [P] Add runtime dependencies: `ts-fsrs@6`, `@supabase/supabase-js@2`,
+- [x] T002 [P] Add runtime dependencies: `ts-fsrs@6`, `@supabase/supabase-js@2`,
       `@supabase/ssr@0`, `zod@4`, `papaparse@5`, `react-markdown@10`, `remark-gfm@4`,
       `rehype-sanitize@6`, `serwist@9`
-- [ ] T003 [P] Configure ESLint and Prettier
-- [ ] T004 [P] Configure Vitest (`tests/unit`, `tests/db`) and Playwright (`tests/e2e`), with
+- [x] T003 [P] Configure ESLint and Prettier
+- [x] T004 [P] Configure Vitest (`tests/unit`, `tests/db`) and Playwright (`tests/e2e`), with
       `pnpm test` and `pnpm test:e2e` scripts
-- [ ] T005 [P] Add `.env.example` with `NEXT_PUBLIC_SUPABASE_URL`,
+- [x] T005 [P] Add `.env.example` with `NEXT_PUBLIC_SUPABASE_URL`,
       `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `NEXT_PUBLIC_SITE_URL` and no values
 - [ ] T006 Create the Supabase project, enable Google as the only auth provider, disable
       email/password and magic links, and `supabase link` the CLI
@@ -73,28 +73,28 @@ cards in the database. User Story 2 delivers the learner-facing import screen on
       service-role key
 - [ ] T015 Google sign-in: `app/auth/callback/route.ts`, a sign-in screen, and an auth
       boundary in `app/layout.tsx` that admits nothing else when signed out
-- [ ] T016 [P] `lib/day.ts` — midnight-in-learner-timezone arithmetic, with unit tests
+- [x] T016 [P] `lib/day.ts` — midnight-in-learner-timezone arithmetic, with unit tests
       covering a timezone change between devices and a BST/GMT transition
 
 ### Scheduler core — tests first
 
-- [ ] T017 `tests/unit/clamp.test.ts` **before** T018: no exam date (uncapped); exam far away
+- [x] T017 `tests/unit/clamp.test.ts` **before** T018: no exam date (uncapped); exam far away
       (FSRS interval unchanged); exam near (interval capped to days remaining); exam
       tomorrow (one-day floor, never zero or negative); exam passed (uncapped again)
-- [ ] T018 `lib/scheduler/scheduler.ts` — `DefaultScheduler` per subject with
+- [x] T018 `lib/scheduler/scheduler.ts` — `DefaultScheduler` per subject with
       `maximumInterval = max(1, daysUntilExam)`, `desiredRetention: 0.9`, `enableFuzz: false`;
       make T017 pass
-- [ ] T019 `tests/unit/queue.test.ts` **before** T020: subject with nearest future exam first,
+- [x] T019 `tests/unit/queue.test.ts` **before** T020: subject with nearest future exam first,
       then subjects with no exam date, then examined subjects; within a subject, lapsed, then
       longest overdue, then unseen; suspended cards absent
-- [ ] T020 `lib/scheduler/queue.ts` — make T019 pass
-- [ ] T021 `tests/unit/import.test.ts` **before** T022: a row added; a known `external_id`
+- [x] T020 `lib/scheduler/queue.ts` — make T019 pass
+- [x] T021 `tests/unit/import.test.ts` **before** T022: a row added; a known `external_id`
       skipped; blank question rejected; duplicate id within one file rejected; wrong header
       rejects the whole file; a quoted field containing commas survives intact; re-importing
       the same file changes nothing (SC-006)
-- [ ] T022 `lib/import/parse.ts` and `lib/import/apply.ts` — Papa Parse in header mode, Zod
+- [x] T022 `lib/import/parse.ts` and `lib/import/apply.ts` — Papa Parse in header mode, Zod
       row schema, unknown columns ignored; make T021 pass
-- [ ] T023 `tests/unit/pace.test.ts` and `lib/scheduler/pace.ts` — `required_pace` and
+- [x] T023 `tests/unit/pace.test.ts` and `lib/scheduler/pace.ts` — `required_pace` and
       `daily_target` per data-model.md, and the `PRACTICAL_DAILY_CEILING` shortfall flag
 - [ ] T024 Seed command that imports a CSV through `lib/import/` for local development, so
       development data and production data arrive by the same path

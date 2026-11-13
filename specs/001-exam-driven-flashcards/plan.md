@@ -16,8 +16,9 @@ import, keyed on the CSV's own `id` column, which makes import idempotent.
 
 ## Technical Context
 
-**Language/Version**: TypeScript 7.0, Node.js 24 LTS (required by `ts-fsrs` v6, available on
-Vercel for builds and functions)
+**Language/Version**: TypeScript 6.0, Node.js 24 LTS (required by `ts-fsrs` v6, available on
+Vercel for builds and functions). TypeScript 7 is released but `typescript-eslint` refuses to
+load against it, so the whole toolchain pins to 6.0 — see R14.
 
 **Primary Dependencies**: Next.js 16.4 (App Router), React 19.3, `ts-fsrs` 6.0 (FSRS-7),
 `@supabase/supabase-js` 2.119, `@supabase/ssr` 0.12, Tailwind CSS 4.3, Zod 4.6,
@@ -50,20 +51,20 @@ layer, read replica or background job system is justified.
 
 ## Constitution Check
 
-*GATE: passed before Phase 0 research; re-checked after Phase 1 design.*
+_GATE: passed before Phase 0 research; re-checked after Phase 1 design._
 
-| Principle | How this plan satisfies it | Status |
-| --- | --- | --- |
-| I. Exam Outcomes First | Clamp realised as `maximumInterval = max(1, daysUntilExam)` on a per-subject scheduler instance; queue ordered by exam proximity in `lib/scheduler/queue.ts`; required pace computed in `lib/scheduler/pace.ts` and surfaced on the entry screen and readiness view. | PASS |
-| II. A Physical Stack, Not a Database | `app/page.tsx` is the session entry: one tap, no configuration. `StackMeter` renders every count as a proportion. `GradeBar` is thumb-anchored. | PASS |
-| III. Evidence-Based Scheduling | `ts-fsrs` v6 at FSRS-7 defaults. The exam clamp uses the library's own `maximumInterval` policy rather than arithmetic applied to FSRS output, so there is no second scheduler to reason about. Grades map directly onto `Rating.Again/Hard/Good/Easy`. | PASS |
-| IV. Simplicity and YAGNI | One app, one database, no ORM, no state-management library, no component library. Mutations are Server Actions; only two route handlers exist, both with a reason (OAuth callback, batched grade flush). No service beyond Vercel and Supabase. | PASS |
-| V. Honest Feedback, No Dark Patterns | Readiness and streak figures are derived from stored reviews by SQL view, never stored as a separately maintained score that could flatter. Shortfall is rendered, not suppressed. Motivation limited to the four features in the spec. | PASS |
-| VI. Data In, Data Out | Import keyed on `cards.external_id` unique per learner, so re-import is a no-op. FSRS state stored as `jsonb` so an FSRS model upgrade is a migration, not a history reset. `/api/export` returns cards plus full review history. | PASS |
-| Workflow: spec first | `spec.md` committed before this plan; no implementation code exists yet. | PASS |
-| Workflow: docs in same PR | The implementation PR must create `README.md` covering the environment variables and setup steps listed in [quickstart.md](./quickstart.md). Tracked as a task, not left to memory. | PASS |
-| Workflow: RLS everywhere | Every table in [data-model.md](./data-model.md) carries a `learner_id` and an RLS policy in the same migration file as the table. | PASS |
-| Workflow: scheduler tests first | Phase order below puts `lib/scheduler` unit tests ahead of UI work. | PASS |
+| Principle                            | How this plan satisfies it                                                                                                                                                                                                                                           | Status |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| I. Exam Outcomes First               | Clamp realised as `maximumInterval = max(1, daysUntilExam)` on a per-subject scheduler instance; queue ordered by exam proximity in `lib/scheduler/queue.ts`; required pace computed in `lib/scheduler/pace.ts` and surfaced on the entry screen and readiness view. | PASS   |
+| II. A Physical Stack, Not a Database | `app/page.tsx` is the session entry: one tap, no configuration. `StackMeter` renders every count as a proportion. `GradeBar` is thumb-anchored.                                                                                                                      | PASS   |
+| III. Evidence-Based Scheduling       | `ts-fsrs` v6 at FSRS-7 defaults. The exam clamp uses the library's own `maximumInterval` policy rather than arithmetic applied to FSRS output, so there is no second scheduler to reason about. Grades map directly onto `Rating.Again/Hard/Good/Easy`.              | PASS   |
+| IV. Simplicity and YAGNI             | One app, one database, no ORM, no state-management library, no component library. Mutations are Server Actions; only two route handlers exist, both with a reason (OAuth callback, batched grade flush). No service beyond Vercel and Supabase.                      | PASS   |
+| V. Honest Feedback, No Dark Patterns | Readiness and streak figures are derived from stored reviews by SQL view, never stored as a separately maintained score that could flatter. Shortfall is rendered, not suppressed. Motivation limited to the four features in the spec.                              | PASS   |
+| VI. Data In, Data Out                | Import keyed on `cards.external_id` unique per learner, so re-import is a no-op. FSRS state stored as `jsonb` so an FSRS model upgrade is a migration, not a history reset. `/api/export` returns cards plus full review history.                                    | PASS   |
+| Workflow: spec first                 | `spec.md` committed before this plan; no implementation code exists yet.                                                                                                                                                                                             | PASS   |
+| Workflow: docs in same PR            | The implementation PR must create `README.md` covering the environment variables and setup steps listed in [quickstart.md](./quickstart.md). Tracked as a task, not left to memory.                                                                                  | PASS   |
+| Workflow: RLS everywhere             | Every table in [data-model.md](./data-model.md) carries a `learner_id` and an RLS policy in the same migration file as the table.                                                                                                                                    | PASS   |
+| Workflow: scheduler tests first      | Phase order below puts `lib/scheduler` unit tests ahead of UI work.                                                                                                                                                                                                  | PASS   |
 
 No principle is violated. One deliberate deviation from the constitution's "online-first"
 posture is recorded under Complexity Tracking.
@@ -174,34 +175,34 @@ prohibitions (FR-007, FR-041, FR-045, FR-046) are satisfied by the absence of a 
 is no authoring screen, no streak-recovery path, no notification permission request and no
 points system anywhere in the structure above.
 
-| Requirements | Satisfied by |
-| --- | --- |
-| FR-001 – FR-006, FR-010 | [contracts/csv-import.md](./contracts/csv-import.md); `lib/import/` |
-| FR-002 | `cards.external_id` with `unique (learner_id, external_id)` in [data-model.md](./data-model.md) |
-| FR-008 | `setCardFlags`; `cards.suspended`, `cards.flagged` |
-| FR-009, FR-033 | `components/CardFace.tsx`, `components/GradeBar.tsx`; R13 |
-| FR-011 – FR-014 | `lib/scheduler/scheduler.ts`; `card_states`, `reviews`; R3, R4 |
-| FR-015, FR-020 | `maximumInterval = max(1, daysUntilExam)` per subject; R1 |
-| FR-016, FR-017 | `lib/scheduler/queue.ts`; `getSessionQueue` ordering rules |
-| FR-018 | `GradeResult.repeatInSession` |
-| FR-019 | No cap anywhere; R11 |
-| FR-021, FR-022 | `setExamDate`, `SubjectReadiness`; `subjects.exam_date` |
-| FR-023, FR-024, FR-044 | `card_confidence` view, `getChapterReadiness`, `components/StackMeter.tsx` |
-| FR-025, FR-026 | `lib/scheduler/pace.ts`; required-pace formula and `PRACTICAL_DAILY_CEILING` |
-| FR-027 | `getForecast` |
-| FR-028 | `app/page.tsx` entry screen |
-| FR-029, FR-030 | `app/study/drill/`; `submitGrade` writes no `card_states` row in drill mode |
-| FR-031 | Client grade buffer, `POST /api/grades`, `client_review_id`; R6 |
-| FR-032 | Queue derived from `due` on every call, so resume needs no stored session |
-| FR-034 – FR-036 | Supabase Auth (Google only), RLS on all tables, server-side scheduling; R2, R10 |
-| FR-037 | Serwist manifest and shell service worker; R7 |
-| FR-038 | `GET /api/export` |
-| FR-039 | `learner_settings.timezone`, `lib/day.ts`, `daily_activity` view; R12 |
-| FR-040, FR-042 | `daily_activity` view, `getEntryState`, `TargetRing`, `StreakBadge` |
-| FR-043 | `getSessionSummary` |
+| Requirements            | Satisfied by                                                                                    |
+| ----------------------- | ----------------------------------------------------------------------------------------------- |
+| FR-001 – FR-006, FR-010 | [contracts/csv-import.md](./contracts/csv-import.md); `lib/import/`                             |
+| FR-002                  | `cards.external_id` with `unique (learner_id, external_id)` in [data-model.md](./data-model.md) |
+| FR-008                  | `setCardFlags`; `cards.suspended`, `cards.flagged`                                              |
+| FR-009, FR-033          | `components/CardFace.tsx`, `components/GradeBar.tsx`; R13                                       |
+| FR-011 – FR-014         | `lib/scheduler/scheduler.ts`; `card_states`, `reviews`; R3, R4                                  |
+| FR-015, FR-020          | `maximumInterval = max(1, daysUntilExam)` per subject; R1                                       |
+| FR-016, FR-017          | `lib/scheduler/queue.ts`; `getSessionQueue` ordering rules                                      |
+| FR-018                  | `GradeResult.repeatInSession`                                                                   |
+| FR-019                  | No cap anywhere; R11                                                                            |
+| FR-021, FR-022          | `setExamDate`, `SubjectReadiness`; `subjects.exam_date`                                         |
+| FR-023, FR-024, FR-044  | `card_confidence` view, `getChapterReadiness`, `components/StackMeter.tsx`                      |
+| FR-025, FR-026          | `lib/scheduler/pace.ts`; required-pace formula and `PRACTICAL_DAILY_CEILING`                    |
+| FR-027                  | `getForecast`                                                                                   |
+| FR-028                  | `app/page.tsx` entry screen                                                                     |
+| FR-029, FR-030          | `app/study/drill/`; `submitGrade` writes no `card_states` row in drill mode                     |
+| FR-031                  | Client grade buffer, `POST /api/grades`, `client_review_id`; R6                                 |
+| FR-032                  | Queue derived from `due` on every call, so resume needs no stored session                       |
+| FR-034 – FR-036         | Supabase Auth (Google only), RLS on all tables, server-side scheduling; R2, R10                 |
+| FR-037                  | Serwist manifest and shell service worker; R7                                                   |
+| FR-038                  | `GET /api/export`                                                                               |
+| FR-039                  | `learner_settings.timezone`, `lib/day.ts`, `daily_activity` view; R12                           |
+| FR-040, FR-042          | `daily_activity` view, `getEntryState`, `TargetRing`, `StreakBadge`                             |
+| FR-043                  | `getSessionSummary`                                                                             |
 
 ## Complexity Tracking
 
-| Violation | Why Needed | Simpler Alternative Rejected Because |
-|-----------|------------|-------------------------------------|
+| Violation                                                                                       | Why Needed                                                                                                                                                                                            | Simpler Alternative Rejected Because                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Client-side grade buffer with idempotency keys, against the constitution's online-first posture | Spec FR-031 and SC-007. The named core use case is studying on the Underground, where the connection drops mid-session; losing a grade loses real work and corrupts the schedule's view of that card. | Failing the grade and asking the learner to retry was rejected because it makes the primary use case unreliable. Full offline study was rejected as a much larger deviation: it needs deck caching, local scheduling and conflict resolution, which Principle IV and the stated constraints exclude. The buffer is bounded — it holds grades for the current session only, and flushes to `/api/grades`, where a `client_review_id` makes replay safe. |
