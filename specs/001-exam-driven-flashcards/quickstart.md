@@ -98,6 +98,21 @@ arithmetic, import idempotence and the day boundary. These run against plain fun
 they are covered by the database tests alongside the RLS checks.
 
 ```bash
+pnpm test:db
+```
+
+The database tests need the local stack, and only its Postgres container:
+
+```bash
+pnpm supabase start -x gotrue,realtime,storage-api,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+```
+
+They run against that local database and never against the hosted project, so no database
+password is needed anywhere and no test touches real data. `supabase start` applies the
+migrations on the way up; `supabase db reset` rebuilds the database but ignores the exclusion
+list and pulls every service image, so reach for it only when you mean it.
+
+```bash
 pnpm test:e2e
 ```
 

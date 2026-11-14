@@ -1,0 +1,173 @@
+/**
+ * Database test harness.
+ *
+ * These tests run against the local Supabase stack (`pnpm supabase start`),
+ * never against the hosted project, so they can create and destroy learners
+ * freely. The connection string is the CLI's fixed local default unless
+ * SUPABASE_DB_URL overrides it.
+ *
+ * RLS is exercised the way Supabase itself enforces it: by switching to the
+ * `authenticated` role and setting the JWT claims PostgREST would set, rather
+ * than by trusting that a policy exists.
+ */
+
+import { Pool, type PoolClient } from 'pg'
+
+const LOCAL_DB_URL = 'postgresql://postgres:postgres@127.0.0.1:54322/postgres'
+
+export const pool = new Pool({
+  connectionString: process.env.SUPABASE_DB_URL ?? LOCAL_DB_URL,
+  max: 4,
+})
+
+export async function closePool(): Promise<void> {
+  await pool.end()
+}
+
+/** Creates an auth user and its settings row, returning the learner id. */
+export async function createLearner(timezone = 'Europe/London'): Promise<string> {
+  const { rows } = await pool.query<{ id: string }>(
+    `insert into auth.users (id, instance_id, aud, role, email)
+     values (gen_random_uuid(), '00000000-0000-0000-0000-000000000000',
+             'authenticated', 'authenticated',
+             gen_random_uuid() || '@example.test')
+     returning id`,
+  )
+  const learnerId = rows[0].id
+  await pool.query(`insert into learner_settings (learner_id, timezone) values ($1, $2)`, [
+    learnerId,
+    timezone,
+  ])
+  return learnerId
+}
+
+export async function deleteLearner(learnerId: string): Promise<void> {
+  // Everything else cascades from auth.users.
+  await pool.query(`delete from auth.users where id = $1`, [learnerId])
+}
+
+/**
+ * Runs a callback as the given learner: the `authenticated` role with
+ * `auth.uid()` resolving to that learner, which is what RLS policies read.
+ * Always rolled back, so tests cannot leak state into one another.
+ */
+export async function asLearner<T>(
+  learnerId: string,
+  run: (client: PoolClient) => Promise<T>,
+): Promise<T> {
+  const client = await pool.connect()
+  try {
+    await client.query('begin')
+    await client.query(`select set_config('request.jwt.claims', $1, true)`, [
+      JSON.stringify({ sub: learnerId, role: 'authenticated' }),
+    ])
+    await client.query('set local role authenticated')
+    return await run(client)
+  } finally {
+    await client.query('rollback')
+    client.release()
+  }
+}
+
+/** Runs a callback with full privileges, for fixtures RLS would block. */
+export async function asOwner<T>(run: (client: PoolClient) => Promise<T>): Promise<T> {
+  const client = await pool.connect()
+  try {
+    return await run(client)
+  } finally {
+    client.release()
+  }
+}
+
+export type SeededDeck = {
+  learnerId: string
+  subjectId: string
+  chapterId: string
+  cardIds: string[]
+}
+
+/** A subject with an exam date and `cardCount` cards, created as the owner. */
+export async function seedDeck(
+  learnerId: string,
+  { examDate, cardCount = 3 }: { examDate: string | null; cardCount?: number },
+): Promise<SeededDeck> {
+  return asOwner(async (client) => {
+    const subject = await client.query<{ id: string }>(
+      `insert into subjects (learner_id, name, exam_date)
+       values ($1, $2, $3) returning id`,
+      [learnerId, `Subject ${Math.random().toString(36).slice(2, 8)}`, examDate],
+    )
+    const subjectId = subject.rows[0].id
+
+    const chapter = await client.query<{ id: string }>(
+      `insert into chapters (learner_id, subject_id, name)
+       values ($1, $2, 'Chapter one') returning id`,
+      [learnerId, subjectId],
+    )
+    const chapterId = chapter.rows[0].id
+
+    const cardIds: string[] = []
+    for (let index = 0; index < cardCount; index += 1) {
+      const card = await client.query<{ id: string }>(
+        `insert into cards (learner_id, external_id, subject_id, chapter_id, question, answer)
+         values ($1, $2, $3, $4, $5, $6) returning id`,
+        [
+          learnerId,
+          Math.floor(Math.random() * 1_000_000_000) + index,
+          subjectId,
+          chapterId,
+          `Question ${index}`,
+          `Answer ${index}`,
+        ],
+      )
+      cardIds.push(card.rows[0].id)
+    }
+
+    return { learnerId, subjectId, chapterId, cardIds }
+  })
+}
+
+/** Gives a card a scheduling state, as a review would. */
+export async function setCardState(
+  learnerId: string,
+  cardId: string,
+  state: {
+    due: string
+    scheduledDays: number
+    lastGrade: number | null
+    reps?: number
+    lapses?: number
+  },
+): Promise<void> {
+  await pool.query(
+    `insert into card_states
+       (card_id, learner_id, fsrs_card, due, scheduled_days, reps, lapses, last_grade, last_review)
+     values ($1, $2, $3::jsonb, $4, $5, $6, $7, $8, now())
+     on conflict (card_id) do update set
+       due = excluded.due,
+       scheduled_days = excluded.scheduled_days,
+       last_grade = excluded.last_grade`,
+    [
+      cardId,
+      learnerId,
+      JSON.stringify({ dueAt: state.due, scheduledDays: state.scheduledDays }),
+      state.due,
+      state.scheduledDays,
+      state.reps ?? 1,
+      state.lapses ?? 0,
+      state.lastGrade,
+    ],
+  )
+}
+
+export async function addReview(
+  learnerId: string,
+  cardId: string,
+  review: { grade: number; mode: 'scheduled' | 'drill'; reviewedAt: string },
+): Promise<void> {
+  await pool.query(
+    `insert into reviews (learner_id, card_id, client_review_id, grade, mode, reviewed_at)
+     values ($1, $2, gen_random_uuid(), $3, $4, $5)`,
+    [learnerId, cardId, review.grade, review.mode, review.reviewedAt],
+  )
+}

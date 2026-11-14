@@ -49,9 +49,10 @@ pnpm supabase link --project-ref <project-ref>
 pnpm supabase db push
 ```
 
-There are no migrations yet, so `db push` has nothing to apply until T008.
+`db push` applies the migrations in `supabase/migrations/` to the linked project.
 
-Environment variables are not needed yet. `.env.example` lists the three that will be, and
+Copy `.env.example` to `.env.local` and fill in all three values before running the app — the
+Supabase clients in `lib/supabase/` read them and throw a named error if one is missing.
 [`quickstart.md`](specs/001-exam-driven-flashcards/quickstart.md) documents the Supabase project
 and Google OAuth client they come from. There is deliberately no service-role key: every
 operation runs as the signed-in learner so that Row Level Security is the single enforcement
@@ -59,21 +60,55 @@ point.
 
 ## Scripts
 
-| Script              | What it does                                                                             |
-| ------------------- | ---------------------------------------------------------------------------------------- |
-| `pnpm dev`          | Development server                                                                       |
-| `pnpm build`        | Production build                                                                         |
-| `pnpm start`        | Serve a production build                                                                 |
-| `pnpm lint`         | ESLint                                                                                   |
-| `pnpm typecheck`    | `tsc --noEmit`                                                                           |
-| `pnpm format`       | Rewrite files with Prettier                                                              |
-| `pnpm format:check` | Check formatting without writing                                                         |
-| `pnpm test`         | Unit tests (Vitest, `tests/unit`)                                                        |
-| `pnpm test:watch`   | Unit tests in watch mode                                                                 |
-| `pnpm test:db`      | Database tests (Vitest, `tests/db`) — needs a Supabase project, so these fail until T008 |
-| `pnpm test:e2e`     | End-to-end tests (Playwright, desktop and mobile viewports)                              |
+| Script              | What it does                                                           |
+| ------------------- | ---------------------------------------------------------------------- |
+| `pnpm dev`          | Development server                                                     |
+| `pnpm build`        | Production build                                                       |
+| `pnpm start`        | Serve a production build                                               |
+| `pnpm lint`         | ESLint                                                                 |
+| `pnpm typecheck`    | `tsc --noEmit`                                                         |
+| `pnpm format`       | Rewrite files with Prettier                                            |
+| `pnpm format:check` | Check formatting without writing                                       |
+| `pnpm test`         | Unit tests (Vitest, `tests/unit`)                                      |
+| `pnpm test:watch`   | Unit tests in watch mode                                               |
+| `pnpm test:db`      | Database tests (Vitest, `tests/db`) — needs the local stack; see below |
+| `pnpm test:e2e`     | End-to-end tests (Playwright, desktop and mobile viewports)            |
 
-`pnpm test:e2e` needs browsers once: `pnpm exec playwright install chromium`.
+`pnpm test:e2e` needs browsers once:
+
+```bash
+pnpm exec playwright install chromium
+```
+
+### Database tests
+
+`pnpm test:db` runs against the **local** Supabase stack, never the hosted project, so it can
+create and destroy learners freely. Only Postgres is needed — the tests insert into
+`auth.users` by SQL — so every other service is excluded, which keeps the image pull to about
+a gigabyte:
+
+```bash
+pnpm supabase start -x gotrue,realtime,storage-api,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+```
+
+```bash
+pnpm test:db
+```
+
+```bash
+pnpm supabase stop
+```
+
+Two things to know. `supabase start` applies the migrations itself, so running
+`supabase db reset` straight afterwards can race with it and fail with "relation already
+exists"; wait for `start` to finish, and only reset when you actually want the database
+rebuilt. And `db reset` ignores the exclusion list, pulling every service image — several
+gigabytes — so avoid it unless you have the disk to spare.
+
+The tests exercise RLS the way Supabase enforces it: switching to the `authenticated` role
+and setting the JWT claims PostgREST would set. They assert that no table in `public` is left
+without RLS, that every view is `security_invoker`, and that two learners cannot see each
+other's rows.
 
 ## Toolchain notes
 

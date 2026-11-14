@@ -75,7 +75,7 @@ create table card_states (
   learner_id     uuid not null references auth.users(id) on delete cascade,
   fsrs_card      jsonb not null,
   due            timestamptz not null,
-  scheduled_days int  not null default 0,
+  scheduled_days double precision not null default 0,
   reps           int  not null default 0,
   lapses         int  not null default 0,
   last_grade     smallint check (last_grade between 1 and 4),
@@ -92,7 +92,7 @@ create table reviews (
   grade            smallint not null check (grade between 1 and 4),
   mode             text not null check (mode in ('scheduled','drill')),
   reviewed_at      timestamptz not null,
-  scheduled_days   int,
+  scheduled_days   double precision,
   revlog           jsonb,
   unique (learner_id, client_review_id)
 );
@@ -106,6 +106,11 @@ library's card object as `jsonb` and denormalising only what the application que
 (`due`, `scheduled_days`, `reps`, `lapses`, `last_grade`) means an FSRS model upgrade is a
 data migration over a known shape rather than a schema change plus a history reset. This is
 Principle VI in practice.
+
+`scheduled_days` is `double precision` rather than an integer because FSRS-7 returns
+fractional intervals — a new card graded Good comes back at 4.7777 days, not 5. Rounding it
+to an integer at the storage boundary would make the stored interval disagree with the stored
+`due`, and the confidence predicate reads `scheduled_days`.
 
 ### Why `client_review_id`
 
@@ -132,11 +137,19 @@ the caller rather than the view owner.
 ## Indexes
 
 ```sql
-create index cards_learner_subject_idx  on cards (learner_id, subject_id);
-create index cards_learner_chapter_idx  on cards (learner_id, chapter_id);
-create index card_states_due_idx        on card_states (learner_id, due);
-create index reviews_learner_time_idx   on reviews (learner_id, reviewed_at desc);
-create index reviews_card_idx           on reviews (card_id);
+create index chapters_learner_subject_idx on chapters (learner_id, subject_id);
+create index cards_learner_subject_idx    on cards (learner_id, subject_id);
+create index cards_learner_chapter_idx    on cards (learner_id, chapter_id);
+create index card_states_due_idx          on card_states (learner_id, due);
+create index reviews_learner_time_idx     on reviews (learner_id, reviewed_at desc);
+create index reviews_card_idx             on reviews (card_id);
+create index import_batches_learner_time_idx
+  on import_batches (learner_id, imported_at desc);
+
+-- Coverage asks whether a card was ever answered Good or Easy in a scheduled
+-- review, so that lookup is an index scan rather than a filter over history.
+create index reviews_coverage_idx on reviews (card_id, grade)
+  where mode = 'scheduled';
 ```
 
 `card_states (learner_id, due)` is the one index the due queue depends on. The others support
@@ -176,11 +189,15 @@ from cards c;
 create view daily_activity with (security_invoker = on) as
 select r.learner_id,
        (r.reviewed_at at time zone s.timezone)::date as day,
-       count(*) filter (where r.mode = 'scheduled') as scheduled_reviews
+       count(*) filter (where r.mode = 'scheduled') as scheduled_reviews,
+       count(*) filter (where r.mode = 'drill') as drill_reviews
 from reviews r
 join learner_settings s on s.learner_id = r.learner_id
 group by 1, 2;
 ```
+
+`drill_reviews` is carried so the end-of-session summary can report cramming separately
+without a second query. It deliberately plays no part in the streak.
 
 The streak is the run of consecutive days ending today (or yesterday) present in this view
 with `scheduled_reviews > 0`. Drills do not sustain a streak, because the streak tracks
