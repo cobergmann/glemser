@@ -86,6 +86,16 @@ pnpm dev
 
 Then sign in with Google at `http://localhost:3000`.
 
+To work with real cards rather than an empty deck, seed the local database:
+
+```bash
+pnpm seed
+```
+
+The seed imports through `lib/import/`, so development cards arrive by the same path as
+production ones and a second run adds nothing. It writes as the learner under RLS, and refuses
+any database that is not local.
+
 ## Tests
 
 ```bash
