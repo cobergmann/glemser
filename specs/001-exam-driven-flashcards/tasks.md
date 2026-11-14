@@ -53,23 +53,23 @@ cards in the database. User Story 2 delivers the learner-facing import screen on
 
 ### Schema
 
-- [ ] T008 Migration `0001_learners_subjects_chapters.sql`: `learner_settings`, `subjects`,
+- [x] T008 Migration `20261113232137_learners_subjects_chapters.sql`: `learner_settings`, `subjects`,
       `chapters`, each with RLS enabled, an `own` policy and the indexes from data-model.md
-- [ ] T009 Migration `0002_cards.sql`: `import_batches`, `cards` including
+- [x] T009 Migration `20261113232153_cards.sql`: `import_batches`, `cards` including
       `unique (learner_id, external_id)` and the non-blank checks, with RLS and indexes
-- [ ] T010 Migration `0003_scheduling.sql`: `card_states`, `reviews` including
+- [x] T010 Migration `20261113232155_scheduling.sql`: `card_states`, `reviews` including
       `unique (learner_id, client_review_id)`, with RLS and indexes
-- [ ] T011 Migration `0004_views.sql`: `card_confidence`, `card_coverage`, `daily_activity`,
+- [x] T011 Migration `20261113232157_derived_views.sql`: `card_confidence`, `card_coverage`, `daily_activity`,
       all `with (security_invoker = on)`
-- [ ] T012 Database test in `tests/db/rls.test.ts`: the `pg_class` query from quickstart.md
+- [x] T012 Database test in `tests/db/rls.test.ts`: the `pg_class` query from quickstart.md
       returns zero rows, and a second learner's rows are invisible across all seven tables
-- [ ] T013 [P] Database test in `tests/db/views.test.ts`: `card_confidence`,
+- [x] T013 [P] Database test in `tests/db/views.test.ts`: `card_confidence`,
       `card_coverage` and `daily_activity` return the expected values for a seeded fixture,
       including the timezone day boundary
 
 ### Auth and shared utilities
 
-- [ ] T014 `lib/supabase/client.ts` and `lib/supabase/server.ts` — cookie-based session, no
+- [x] T014 `lib/supabase/client.ts` and `lib/supabase/server.ts` — cookie-based session, no
       service-role key
 - [ ] T015 Google sign-in: `app/auth/callback/route.ts`, a sign-in screen, and an auth
       boundary in `app/layout.tsx` that admits nothing else when signed out
