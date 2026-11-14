@@ -102,8 +102,11 @@ cards in the database. User Story 2 delivers the learner-facing import screen on
       row schema, unknown columns ignored; make T021 pass
 - [x] T023 `tests/unit/pace.test.ts` and `lib/scheduler/pace.ts` — `required_pace` and
       `daily_target` per data-model.md, and the `PRACTICAL_DAILY_CEILING` shortfall flag
-- [ ] T024 Seed command that imports a CSV through `lib/import/` for local development, so
-      development data and production data arrive by the same path
+- [x] T024 Seed command that imports a CSV through `lib/import/` for local development, so
+      development data and production data arrive by the same path. The shared orchestration
+      is `lib/import/persist.ts`, behind an `ImportStore` port: the seed drives it over a
+      direct Postgres connection, and T037 will drive the same code over the learner's
+      Supabase client
 - [ ] T025 Deploy to Vercel and confirm Google sign-in works against the deployed origin
 
 **Checkpoint**: signed-in empty shell, schema protected by RLS, scheduler and import logic

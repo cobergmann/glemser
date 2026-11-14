@@ -84,12 +84,40 @@ point.
 | `pnpm test:watch`   | Unit tests in watch mode                                               |
 | `pnpm test:db`      | Database tests (Vitest, `tests/db`) — needs the local stack; see below |
 | `pnpm test:e2e`     | End-to-end tests (Playwright, desktop and mobile viewports)            |
+| `pnpm seed`         | Import a CSV into the local database for development                   |
 
 `pnpm test:e2e` needs browsers once:
 
 ```bash
 pnpm exec playwright install chromium
 ```
+
+### Seeding local data
+
+An empty database makes for a dull development session, so `pnpm seed` imports a CSV into the
+local stack:
+
+```bash
+pnpm seed
+```
+
+```bash
+pnpm seed --file path/to/cards.csv --email me@example.test
+```
+
+It defaults to the deck committed at the repository root. Cards arrive through `lib/import/`,
+the same code the upload screen uses, so development data and production data cannot diverge
+in how they were created — and because that path is idempotent, running the command twice adds
+nothing the second time. The seed writes as the learner, with the `authenticated` role and the
+JWT claims PostgREST would set, so RLS applies to it exactly as it applies to the application:
+a policy mistake fails the seed rather than passing unnoticed.
+
+It refuses any database that is not on this machine. Development cards written into a real deck
+are not something you can tidy up afterwards.
+
+There is no TypeScript runner in the dependencies, so the command runs under plain Node with a
+small resolver at [`scripts/ts-alias.mjs`](scripts/ts-alias.mjs) that teaches it the `@/…`
+alias. A runner such as `vite-node` or `tsx` would replace it.
 
 ### Database tests
 
