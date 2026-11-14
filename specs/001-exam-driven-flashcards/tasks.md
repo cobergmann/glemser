@@ -71,8 +71,14 @@ cards in the database. User Story 2 delivers the learner-facing import screen on
 
 - [x] T014 `lib/supabase/client.ts` and `lib/supabase/server.ts` — cookie-based session, no
       service-role key
-- [ ] T015 Google sign-in: `app/auth/callback/route.ts`, a sign-in screen, and an auth
-      boundary in `app/layout.tsx` that admits nothing else when signed out
+- [x] T015 Google sign-in: `app/auth/callback/route.ts`, a sign-in screen, and an auth
+      boundary that admits nothing else when signed out. **Implemented in
+      `lib/auth/session.ts`, not `app/layout.tsx`.** Next 16 is explicit that a layout must
+      not be the boundary: layouts do not re-render on client-side navigation, so the session
+      goes unchecked on every route change, and a layout does not control whether its child
+      segments render — they would still execute and still appear in the RSC payload. The
+      check therefore sits next to the data, with `proxy.ts` doing the optimistic redirect and
+      the session refresh
 - [x] T016 [P] `lib/day.ts` — midnight-in-learner-timezone arithmetic, with unit tests
       covering a timezone change between devices and a BST/GMT transition
 
