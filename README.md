@@ -10,9 +10,20 @@ Read the spec before changing behaviour.
 
 ## Current state
 
-Phase 1 of nine is complete: the application builds, lints, type-checks and has working unit and
-end-to-end test harnesses. There is no database, no sign-in and no flashcard behaviour yet —
-those begin at T008 in [`tasks.md`](specs/001-exam-driven-flashcards/tasks.md).
+Phase 1 of nine is complete, and Phase 2 is under way. The schema, its RLS policies and the
+scheduler core are in place, and Google sign-in gates the application. There is no flashcard
+behaviour yet — no import, no review session, no progress — so a signed-in learner reaches a
+placeholder. Those begin at T024 in [`tasks.md`](specs/001-exam-driven-flashcards/tasks.md).
+
+### The auth boundary
+
+`requireLearner()` in [`lib/auth/session.ts`](lib/auth/session.ts) is the boundary, and every
+page or action that reads learner data must call it. It is deliberately **not** in
+`app/layout.tsx`: Next 16 does not re-render layouts on client-side navigation, so the session
+would go unchecked on every route change, and a layout cannot stop its child segments from
+running or keep their data out of the RSC payload. `proxy.ts` redirects signed-out requests
+before a page renders, but that is an optimistic check and a session refresh — not the
+boundary. Next's own guidance is that proxy must not be used as an authorization solution.
 
 ## Prerequisites
 
