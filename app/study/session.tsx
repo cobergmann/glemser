@@ -4,20 +4,33 @@
  * The session runner.
  *
  * The queue arrives whole and lives here, so moving to the next card is a
- * state change and not a request (contracts/server-actions.md). The one thing
- * that does wait on the network is the grade itself: scenario 6 requires a
- * grade to be saved before the learner can close the application, so it is
- * awaited rather than fired and forgotten. T034 replaces that wait with a
- * buffer that survives a tunnel.
+ * state change and not a request (contracts/server-actions.md).
+ *
+ * A grade is recorded in the buffer the moment it is given and the card
+ * advances at once; saving happens behind that (FR-031). This is the one
+ * place in the application where optimism is right: the learner has already
+ * answered, the answer cannot be asked for again, and making them wait for a
+ * round trip per card on a train is how grades get lost. What must not be
+ * optimistic is the indicator — it says "unsaved" until the server has said
+ * otherwise, never before.
  */
 
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { CardFace } from '@/components/CardFace'
 import { GradeBar } from '@/components/GradeBar'
-import { submitGrade } from '@/lib/actions/submitGrade'
 import type { QueuedCard } from '@/lib/actions/getSessionQueue'
+import {
+  addGrade,
+  emptyBuffer,
+  flushOrder,
+  settle,
+  type BufferState,
+  type FlushResponse,
+} from '@/lib/review/buffer'
 import { Grades, type Grade } from '@/lib/scheduler/scheduler'
+
+const GRADES_ENDPOINT = '/api/grades'
 
 type Props = { initialQueue: QueuedCard[] }
 
@@ -25,49 +38,136 @@ export function StudySession({ initialQueue }: Props) {
   const [queue, setQueue] = useState(initialQueue)
   const [index, setIndex] = useState(0)
   const [revealed, setRevealed] = useState(false)
-  const [pending, setPending] = useState(false)
-  const [failed, setFailed] = useState(false)
+  const [buffer, setBuffer] = useState<BufferState>(emptyBuffer)
   const [reviewed, setReviewed] = useState(0)
+
+  // Handlers bound to window read this rather than closing over `buffer`,
+  // which would freeze at the value from the render that registered them.
+  // Synced in an effect, not during render: the listeners only ever read it
+  // at event time, by which point the commit has happened.
+  const bufferRef = useRef(buffer)
+  const flushing = useRef(false)
+
+  useEffect(() => {
+    bufferRef.current = buffer
+  }, [buffer])
 
   const card = queue[index]
 
+  const flush = useCallback(async () => {
+    const events = flushOrder(bufferRef.current)
+    if (events.length === 0 || flushing.current) return
+    flushing.current = true
+
+    try {
+      const response = await fetch(GRADES_ENDPOINT, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ events }),
+        keepalive: true,
+      })
+      if (!response.ok) return
+
+      const result = (await response.json()) as FlushResponse
+      setBuffer((current) => settle(current, result))
+    } catch {
+      // Offline, or the request died with the page. The events stay pending,
+      // which is the entire point of holding them.
+    } finally {
+      flushing.current = false
+    }
+  }, [])
+
+  // Flushing is driven by the buffer changing, not by the grade handler.
+  // Calling it inline there read the ref before React had committed the new
+  // event, so the queue looked empty and nothing was sent until the next
+  // reconnect — a bug the offline tests would still have passed.
+  //
+  // This sits after the ref sync above, and effects run in declaration order,
+  // so `bufferRef.current` already holds the event being flushed.
+  useEffect(() => {
+    if (buffer.pending.length === 0) return
+    void flush()
+  }, [buffer, flush])
+
+  // Coming back from a tunnel is the case this exists for.
+  useEffect(() => {
+    function onOnline() {
+      void flush()
+    }
+    window.addEventListener('online', onOnline)
+    return () => window.removeEventListener('online', onOnline)
+  }, [flush])
+
+  // Leaving the page. `pagehide` and a hidden `visibilitychange` are the two
+  // the browser actually guarantees on mobile; `beforeunload` is not fired
+  // when a phone backgrounds the tab. sendBeacon is used because a normal
+  // fetch is cancelled once the document goes away.
+  useEffect(() => {
+    function drain() {
+      const events = flushOrder(bufferRef.current)
+      if (events.length === 0) return
+      const body = new Blob([JSON.stringify({ events })], { type: 'application/json' })
+      navigator.sendBeacon(GRADES_ENDPOINT, body)
+    }
+
+    function onVisibility() {
+      if (document.visibilityState === 'hidden') drain()
+    }
+
+    window.addEventListener('pagehide', drain)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      window.removeEventListener('pagehide', drain)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [])
+
   const grade = useCallback(
-    async (value: Grade) => {
-      if (!card || pending) return
-      setPending(true)
-      setFailed(false)
+    (value: Grade) => {
+      if (!card) return
 
-      try {
-        const outcome = await submitGrade({
-          clientReviewId: crypto.randomUUID(),
-          cardId: card.cardId,
-          grade: value,
-          mode: 'scheduled',
-          reviewedAt: new Date().toISOString(),
-        })
-
-        if (!outcome.ok) {
-          setFailed(true)
-          return
-        }
-
-        // Again puts the card back in this session before it can end (FR-018).
-        // It goes to the end rather than a few places on, so a short session
-        // does not simply show it again immediately.
-        if (outcome.result.repeatInSession) {
-          setQueue((current) => [...current, card])
-        }
-
-        setReviewed((count) => count + 1)
-        setIndex((current) => current + 1)
-        setRevealed(false)
-      } catch {
-        setFailed(true)
-      } finally {
-        setPending(false)
+      const event = {
+        clientReviewId: crypto.randomUUID(),
+        cardId: card.cardId,
+        grade: value,
+        mode: 'scheduled' as const,
+        reviewedAt: new Date().toISOString(),
       }
+
+      setBuffer((current) => addGrade(current, event))
+
+      // Again puts the card back in this session before it can end (FR-018).
+      // Known from the grade itself, so it needs no answer from the server —
+      // which is what lets the card advance without waiting.
+      if (value === Grades.Again) {
+        setQueue((current) => [...current, card])
+      }
+
+      setReviewed((count) => count + 1)
+      setIndex((current) => current + 1)
+      setRevealed(false)
     },
-    [card, pending],
+    [card],
+  )
+
+  const unsaved = buffer.pending.length
+  const rejected = buffer.rejected.length
+
+  const indicator = (
+    <>
+      {unsaved > 0 && (
+        <p data-testid="unsaved-count" className="text-xs opacity-50" aria-live="polite">
+          {unsaved === 1 ? '1 grade not yet saved' : `${unsaved} grades not yet saved`}
+        </p>
+      )}
+      {rejected > 0 && (
+        <p role="alert" className="text-sm text-red-700 dark:text-red-400">
+          {rejected === 1 ? '1 grade could not be saved' : `${rejected} grades could not be saved`}.
+          Reload to see where those cards stand.
+        </p>
+      )}
+    </>
   )
 
   if (!card) {
@@ -78,6 +178,7 @@ export function StudySession({ initialQueue }: Props) {
           {reviewed === 1 ? '1 card reviewed' : `${reviewed} cards reviewed`}. Nothing else is due
           today.
         </p>
+        {indicator}
         <Link href="/" className="text-sm underline underline-offset-4">
           Back to the start
         </Link>
@@ -110,15 +211,9 @@ export function StudySession({ initialQueue }: Props) {
         </button>
       )}
 
-      {failed && (
-        <p role="alert" className="text-sm text-red-700 dark:text-red-400">
-          That grade could not be saved. Check your connection and try again.
-        </p>
-      )}
+      {indicator}
 
-      {revealed && <GradeBar onGrade={grade} disabled={pending} />}
+      {revealed && <GradeBar onGrade={grade} />}
     </main>
   )
 }
-
-export { Grades }

@@ -93,6 +93,9 @@ test('scenario 3: an interval that would land after the exam is cut back to it',
   // past an exam two days away.
   await page.getByRole('button', { name: 'Easy' }).click()
   await expect(page.getByRole('heading', { name: 'Session complete' })).toBeVisible()
+  // The grade is buffered and flushed behind the card advancing, so the
+  // database is only guaranteed once the indicator has cleared.
+  await expect(page.getByTestId('unsaved-count')).toBeHidden()
 
   const state = await cardState(card.cardId)
   const examEnds = new Date(`${examDate}T23:59:59.999Z`)
@@ -182,6 +185,7 @@ test('scenario 6: a grade given before the app is closed is already saved', asyn
 
   // Closing mid-session is a reload as far as the application is concerned:
   // nothing about the session is held server-side.
+  await expect(page.getByTestId('unsaved-count')).toBeHidden()
   expect(await reviewCount(learner.id)).toBe(1)
 
   await page.goto('/study')
@@ -189,4 +193,68 @@ test('scenario 6: a grade given before the app is closed is already saved', asyn
   // Only the ungraded card is offered again.
   await expect(page.getByText('1 of 1')).toBeVisible()
   await expect(page.getByText('Second question')).toBeVisible()
+})
+
+test('SC-007: grades given while offline are kept and saved on reconnect', async ({
+  page,
+  context,
+}) => {
+  const learner = await signedInLearner(context, [
+    {
+      name: 'Programming',
+      examDate: inDays(30),
+      cards: [
+        { question: 'Tunnel one', answer: 'Answer one', due: hoursAgo(3) },
+        { question: 'Tunnel two', answer: 'Answer two', due: hoursAgo(2) },
+        { question: 'Tunnel three', answer: 'Answer three', due: hoursAgo(1) },
+      ],
+    },
+  ])
+
+  await page.goto('/study')
+  await context.setOffline(true)
+
+  // Two cards graded with no connection at all. The session must not stall:
+  // the whole point is that the learner keeps going.
+  for (let graded = 0; graded < 2; graded += 1) {
+    await page.getByRole('button', { name: 'Show answer' }).click()
+    await page.getByRole('button', { name: 'Good' }).click()
+  }
+
+  await expect(page.getByText('Tunnel three')).toBeVisible()
+  await expect(page.getByTestId('unsaved-count')).toHaveText('2 grades not yet saved')
+  expect(await reviewCount(learner.id)).toBe(0)
+
+  await context.setOffline(false)
+
+  // Reconnecting is the trigger; nothing asks the learner to retry.
+  await expect(page.getByTestId('unsaved-count')).toBeHidden({ timeout: 15_000 })
+  expect(await reviewCount(learner.id)).toBe(2)
+})
+
+test('a grade survives the page being left before it was flushed', async ({ page, context }) => {
+  const learner = await signedInLearner(context, [
+    {
+      name: 'Programming',
+      examDate: inDays(30),
+      cards: [
+        { question: 'Leaving one', answer: 'Answer one', due: hoursAgo(2) },
+        { question: 'Leaving two', answer: 'Answer two', due: hoursAgo(1) },
+      ],
+    },
+  ])
+
+  await page.goto('/study')
+  await context.setOffline(true)
+
+  await page.getByRole('button', { name: 'Show answer' }).click()
+  await page.getByRole('button', { name: 'Good' }).click()
+  await expect(page.getByTestId('unsaved-count')).toBeVisible()
+
+  // Navigating away fires pagehide, which drains the buffer over sendBeacon —
+  // a beacon outlives the document, where a fetch would be cancelled with it.
+  await context.setOffline(false)
+  await page.goto('/')
+
+  await expect.poll(async () => reviewCount(learner.id), { timeout: 15_000 }).toBe(1)
 })
