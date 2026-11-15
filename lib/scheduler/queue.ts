@@ -1,9 +1,12 @@
 /**
- * Due-queue assembly: which card the learner sees next.
+ * Queue assembly: which card the learner sees next.
  *
- * The ordering is the application's one real editorial decision about priority,
- * and it follows the constitution's first principle — the nearest exam wins
- * (FR-016, FR-017).
+ * The due ordering is the application's one real editorial decision about
+ * priority, and it follows the constitution's first principle — the nearest
+ * exam wins (FR-016, FR-017).
+ *
+ * A drill queue is a different question with a different answer, and it lives
+ * here beside the due queue so neither can quietly borrow the other's rules.
  */
 
 import { endOfLocalDay, localDay } from '@/lib/day'
@@ -80,6 +83,50 @@ export function orderDueQueue(
     if (leftDue !== rightDue) return leftDue - rightDue
 
     // Deterministic, so the same deck always yields the same session.
+    return left.cardId < right.cardId ? -1 : left.cardId > right.cardId ? 1 : 0
+  })
+}
+
+export type DrillCard = QueueCard & {
+  chapterId: string
+  /** For ordering only: a chapter drill should read in the chapter's order. */
+  chapter: string
+  /** The CSV's own id, which is the order the cards were written in. */
+  externalId: number
+  /** From `card_confidence`, the one definition of confident (FR-023). */
+  confident: boolean
+}
+
+export type DrillScope = {
+  subjectId: string
+  chapterId?: string
+  notConfidentOnly?: boolean
+}
+
+/**
+ * Every unsuspended card in scope, due or not (FR-029).
+ *
+ * Deck order — chapter, then the id the CSV gave the card — rather than
+ * anything cleverer. A drill is the learner reading a chapter through two days
+ * before the exam, and priority ordering would scatter related cards for no
+ * gain: they are going to see all of them in one sitting anyway. Suspended
+ * cards stay out, exactly as they do in the due queue (FR-008).
+ */
+export function orderDrillQueue(
+  cards: readonly DrillCard[],
+  { subjectId, chapterId, notConfidentOnly = false }: DrillScope,
+): DrillCard[] {
+  const inScope = cards.filter((card) => {
+    if (card.suspended) return false
+    if (card.subjectId !== subjectId) return false
+    if (chapterId && card.chapterId !== chapterId) return false
+    if (notConfidentOnly && card.confident) return false
+    return true
+  })
+
+  return inScope.sort((left, right) => {
+    if (left.chapter !== right.chapter) return left.chapter < right.chapter ? -1 : 1
+    if (left.externalId !== right.externalId) return left.externalId - right.externalId
     return left.cardId < right.cardId ? -1 : left.cardId > right.cardId ? 1 : 0
   })
 }

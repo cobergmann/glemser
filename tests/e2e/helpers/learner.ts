@@ -31,6 +31,19 @@ export type SeededSubject = {
   cards: SeededCard[]
 }
 
+/**
+ * Unique per run — the `(learner_id, external_id)` constraint is per learner,
+ * but a fixture that reused ids across subjects within one learner would
+ * collide — and ascending within a subject's card list.
+ */
+const EXTERNAL_ID_BASE = Math.floor(Math.random() * 1_000_000) * 1_000
+let externalIdRun = 0
+
+function externalIdFor(index: number): number {
+  if (index === 0) externalIdRun += 1
+  return EXTERNAL_ID_BASE + externalIdRun * 1_000 + index
+}
+
 let pool: Pool | undefined
 
 function db(): Pool {
@@ -100,6 +113,8 @@ async function signIn(context: BrowserContext, email: string, password: string):
 export type CardSpec = {
   question: string
   answer: string
+  /** Defaults to 'Chapter one'. Named only when a test needs two chapters. */
+  chapter?: string
   due?: string
   lastGrade?: number
   /**
@@ -145,15 +160,28 @@ async function seedDeck(learnerId: string, specs: SubjectSpec[]): Promise<Seeded
       )
       const subjectId = subject.rows[0].id
 
-      const chapter = await client.query<{ id: string }>(
-        `insert into chapters (learner_id, subject_id, name) values ($1, $2, 'Chapter one')
-         returning id`,
-        [learnerId, subjectId],
-      )
-      const chapterId = chapter.rows[0].id
+      // Chapters are created on demand, so a fixture that never mentions one
+      // still gets 'Chapter one' and the specs written before drilling keep
+      // asserting on exactly the text they always did.
+      const chapterIds = new Map<string, string>()
+
+      async function chapterFor(name: string): Promise<string> {
+        const held = chapterIds.get(name)
+        if (held) return held
+
+        const chapter = await client.query<{ id: string }>(
+          `insert into chapters (learner_id, subject_id, name) values ($1, $2, $3)
+           returning id`,
+          [learnerId, subjectId, name],
+        )
+        chapterIds.set(name, chapter.rows[0].id)
+        return chapter.rows[0].id
+      }
 
       const cards: SeededCard[] = []
       for (const [index, card] of spec.cards.entries()) {
+        const chapterId = await chapterFor(card.chapter ?? 'Chapter one')
+
         const inserted = await client.query<{ id: string }>(
           `insert into cards
              (learner_id, external_id, subject_id, chapter_id, question, answer,
@@ -161,7 +189,9 @@ async function seedDeck(learnerId: string, specs: SubjectSpec[]): Promise<Seeded
            values ($1, $2, $3, $4, $5, $6, $7, $8) returning id`,
           [
             learnerId,
-            Math.floor(Math.random() * 1_000_000_000) + index,
+            // Deterministic and ascending in fixture order, so a drill's deck
+            // ordering is something a test can assert on.
+            externalIdFor(index),
             subjectId,
             chapterId,
             card.question,
@@ -318,6 +348,23 @@ export async function examDateFor(learnerId: string, subject: string): Promise<s
   return `${value.getFullYear()}-${month}-${day}`
 }
 
+/**
+ * The entire `card_states` row as JSON text.
+ *
+ * FR-030 says a drill leaves the scheduling state alone, and "alone" is worth
+ * checking literally: comparing two snapshots catches a change to any column,
+ * `fsrs_card` and `updated_at` included, rather than only the four fields a
+ * test thought to name.
+ */
+export async function cardStateSnapshot(cardId: string): Promise<string> {
+  const { rows } = await db().query<{ row: string }>(
+    `select row_to_json(card_states)::text as row from card_states where card_id = $1`,
+    [cardId],
+  )
+  if (rows.length === 0) throw new Error(`no card_states row for ${cardId}`)
+  return rows[0].row
+}
+
 export async function cardFlags(cardId: string): Promise<{ suspended: boolean; flagged: boolean }> {
   const { rows } = await db().query<{ suspended: boolean; flagged: boolean }>(
     `select suspended, flagged from cards where id = $1`,
@@ -358,4 +405,24 @@ export async function reviewCount(learnerId: string): Promise<number> {
     [learnerId],
   )
   return Number(rows[0].count)
+}
+
+export type ReviewRecord = { grade: number; mode: string; scheduledDays: number | null }
+
+/** The learner's review history for one card, oldest first. */
+export async function reviewsFor(cardId: string): Promise<ReviewRecord[]> {
+  const { rows } = await db().query<{
+    grade: number
+    mode: string
+    scheduled_days: number | null
+  }>(
+    `select grade, mode, scheduled_days from reviews where card_id = $1
+     order by reviewed_at asc, id asc`,
+    [cardId],
+  )
+  return rows.map((row) => ({
+    grade: row.grade,
+    mode: row.mode,
+    scheduledDays: row.scheduled_days,
+  }))
 }

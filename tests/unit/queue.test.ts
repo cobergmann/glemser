@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { orderDueQueue, type QueueCard, type QueueSubject } from '@/lib/scheduler/queue'
+import {
+  orderDrillQueue,
+  orderDueQueue,
+  type DrillCard,
+  type QueueCard,
+  type QueueSubject,
+} from '@/lib/scheduler/queue'
 
 const TZ = 'Europe/London'
 const NOW = new Date('2026-11-14T09:00:00.000Z')
@@ -112,5 +118,113 @@ describe('what the queue excludes', () => {
       timeZone: TZ,
     })
     expect(queue).toHaveLength(0)
+  })
+})
+
+/**
+ * The drill queue (T051). FR-029: every unsuspended card in scope, due or not.
+ */
+function drillCard(
+  partial: Partial<DrillCard> & { cardId: string; externalId: number },
+): DrillCard {
+  return {
+    subjectId: 'prog',
+    chapterId: 'collections',
+    chapter: 'Collections',
+    dueAt: '2027-06-01T09:00:00.000Z', // months away: nothing here is due
+    state: 2,
+    lastGrade: 3,
+    suspended: false,
+    confident: false,
+    ...partial,
+  }
+}
+
+describe('drill scope', () => {
+  it('offers every card in the chapter regardless of due date', () => {
+    const queue = orderDrillQueue(
+      [
+        drillCard({ cardId: 'a', externalId: 2 }),
+        drillCard({ cardId: 'b', externalId: 1 }),
+        drillCard({ cardId: 'c', externalId: 3, dueAt: null, state: 0, lastGrade: null }),
+      ],
+      { subjectId: 'prog', chapterId: 'collections' },
+    )
+    expect(queue.map((card) => card.cardId)).toEqual(['b', 'a', 'c'])
+  })
+
+  it('keeps to the chapter asked for', () => {
+    const queue = orderDrillQueue(
+      [
+        drillCard({ cardId: 'in', externalId: 1 }),
+        drillCard({ cardId: 'out', externalId: 2, chapterId: 'generics', chapter: 'Generics' }),
+      ],
+      { subjectId: 'prog', chapterId: 'collections' },
+    )
+    expect(queue.map((card) => card.cardId)).toEqual(['in'])
+  })
+
+  it('drills a whole subject in chapter order when no chapter is named', () => {
+    const queue = orderDrillQueue(
+      [
+        drillCard({ cardId: 'g1', externalId: 9, chapterId: 'generics', chapter: 'Generics' }),
+        drillCard({ cardId: 'c2', externalId: 2 }),
+        drillCard({ cardId: 'c1', externalId: 1 }),
+      ],
+      { subjectId: 'prog' },
+    )
+    expect(queue.map((card) => card.cardId)).toEqual(['c1', 'c2', 'g1'])
+  })
+
+  it('leaves another subject out entirely', () => {
+    const queue = orderDrillQueue(
+      [
+        drillCard({ cardId: 'mine', externalId: 1 }),
+        drillCard({ cardId: 'theirs', externalId: 2, subjectId: 'caos' }),
+      ],
+      { subjectId: 'prog' },
+    )
+    expect(queue.map((card) => card.cardId)).toEqual(['mine'])
+  })
+
+  it('excludes suspended cards, as the due queue does', () => {
+    const queue = orderDrillQueue(
+      [
+        drillCard({ cardId: 'live', externalId: 1 }),
+        drillCard({ cardId: 'suspended', externalId: 2, suspended: true }),
+      ],
+      { subjectId: 'prog' },
+    )
+    expect(queue.map((card) => card.cardId)).toEqual(['live'])
+  })
+
+  it('restricts to cards not yet confident when asked', () => {
+    const queue = orderDrillQueue(
+      [
+        drillCard({ cardId: 'shaky', externalId: 1 }),
+        drillCard({ cardId: 'solid', externalId: 2, confident: true }),
+      ],
+      { subjectId: 'prog', notConfidentOnly: true },
+    )
+    expect(queue.map((card) => card.cardId)).toEqual(['shaky'])
+  })
+
+  it('includes confident cards when it is not asked', () => {
+    const queue = orderDrillQueue(
+      [
+        drillCard({ cardId: 'shaky', externalId: 1 }),
+        drillCard({ cardId: 'solid', externalId: 2, confident: true }),
+      ],
+      { subjectId: 'prog' },
+    )
+    expect(queue.map((card) => card.cardId)).toEqual(['shaky', 'solid'])
+  })
+
+  it('orders deterministically when two cards share an external id', () => {
+    const queue = orderDrillQueue(
+      [drillCard({ cardId: 'b', externalId: 1 }), drillCard({ cardId: 'a', externalId: 1 })],
+      { subjectId: 'prog' },
+    )
+    expect(queue.map((card) => card.cardId)).toEqual(['a', 'b'])
   })
 })

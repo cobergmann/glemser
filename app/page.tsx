@@ -23,14 +23,21 @@ export default async function Home() {
 
       {clear ? (
         // An empty screen is the one thing the all-clear state must not be
-        // (FR-028). Drilling is the offer the spec makes here; the scope
-        // picker it needs lands with T052, so this says so rather than
-        // linking to a page that does not exist.
-        <div className="flex flex-col gap-2">
+        // (FR-028). Drilling is the offer the spec makes here, and it is an
+        // offer rather than more review: nothing is due, so the only honest
+        // thing left to do is cram ahead of schedule.
+        <div className="flex flex-col gap-3">
           <p className="text-lg">You are clear for today.</p>
           <p className="text-sm opacity-70">
-            Nothing is due. Drilling a chapter ahead of schedule arrives with T052.
+            Nothing is due. You can drill a chapter ahead of schedule instead — it changes no
+            schedules.
           </p>
+          <Link
+            href="/study/drill"
+            className="flex min-h-12 items-center justify-center rounded-lg border border-black/15 px-4 text-sm font-medium dark:border-white/20"
+          >
+            Drill a chapter
+          </Link>
         </div>
       ) : (
         <div className="flex flex-col gap-3">
@@ -50,6 +57,13 @@ export default async function Home() {
         <Link href="/readiness" className="text-sm underline underline-offset-4 opacity-70">
           How ready am I?
         </Link>
+        {/* FR-029 is not conditional on the queue being empty: cramming a
+            chapter is something the learner may want with work still due. */}
+        {!clear && (
+          <Link href="/study/drill" className="text-sm underline underline-offset-4 opacity-70">
+            Drill a chapter
+          </Link>
+        )}
         <Link href="/import" className="text-sm underline underline-offset-4 opacity-70">
           Import this week&rsquo;s cards
         </Link>

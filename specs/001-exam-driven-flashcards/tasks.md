@@ -216,13 +216,23 @@ streak agree.
 **Independent Test**: record a chapter's schedules, drill it, and verify every next review date
 and FSRS state is unchanged while the drill appears in history.
 
-- [ ] T050 [US5] `tests/unit/drill.test.ts` **before** T051 — a drill grade writes `reviews`
+- [x] T050 [US5] `tests/unit/drill.test.ts` **before** T051 — a drill grade writes `reviews`
       and leaves `card_states` byte-identical (FR-030)
-- [ ] T051 [US5] `mode: 'drill'` branches in `getSessionQueue` and `submitGrade`
-- [ ] T052 [US5] `app/study/drill/page.tsx` — scope picker for subject, chapter, and
-      not-yet-confident only
-- [ ] T053 [US5] `tests/e2e/drill.spec.ts` — the summary labels the run a drill, not scheduled
-      review
+- [x] T051 [US5] `mode: 'drill'` branches in `getSessionQueue` and `submitGrade`. FR-030 is
+      enforced structurally rather than by a flag: a drill hands the store no `state` to
+      write, and migration `20261115210000_submit_drill_review.sql` adds a function whose only
+      statement is the `reviews` insert, so there is no path from a drill to `card_states`.
+      The function also makes the ownership check the RLS policy on `reviews` cannot — that
+      policy asks whether the review is the caller's, not whether the card is. Drill scope and
+      ordering are `orderDrillQueue` in `lib/scheduler/queue.ts`, beside the due ordering and
+      unit-tested with it
+- [x] T052 [US5] `app/study/drill/page.tsx` — scope picker for subject, chapter, and
+      not-yet-confident only. One route in three states keyed off the query string, built from
+      links and a GET form: the scope is then shareable and reloadable, and the screen the
+      learner reaches for under exam pressure needs no JavaScript to answer a question
+- [x] T053 [US5] `tests/e2e/drill.spec.ts` — the summary labels the run a drill, not scheduled
+      review. The schedule assertions compare the whole `card_states` row either side of the
+      grade, so a change to any column fails rather than only the few a test thought to name
 
 ---
 

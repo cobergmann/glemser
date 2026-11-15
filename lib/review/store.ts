@@ -77,10 +77,13 @@ export function createReviewStore(supabase: SupabaseClient, timeZone: string): R
     async loadCardForReview(cardId: string): Promise<CardForReview | null> {
       const { data } = await supabase
         .from('card_states')
-        .select('fsrs_card, cards!inner(subjects!inner(exam_date))')
+        .select('fsrs_card, due, scheduled_days, clamped, cards!inner(subjects!inner(exam_date))')
         .eq('card_id', cardId)
         .maybeSingle<{
           fsrs_card: StoredFsrsCard
+          due: string
+          scheduled_days: number
+          clamped: boolean
           cards: { subjects: { exam_date: string | null } }
         }>()
 
@@ -90,10 +93,33 @@ export function createReviewStore(supabase: SupabaseClient, timeZone: string): R
         fsrsCard: data.fsrs_card,
         examDate: data.cards.subjects.exam_date,
         timeZone,
+        // Read from the denormalised columns rather than out of `fsrs_card`,
+        // because these are the values every other query in the application
+        // reads, and a drill must report exactly what the next page will show.
+        standing: {
+          dueAt: new Date(data.due).toISOString(),
+          scheduledDays: data.scheduled_days,
+          clamped: data.clamped,
+        },
       }
     },
 
     async persist({ event, reviewedAt, state, revlog }: PersistInput): Promise<void> {
+      // No advance to write means a drill, and the drill function cannot
+      // touch `card_states` even if this file one day passes it something it
+      // should not have (FR-030).
+      if (state === null) {
+        const { error } = await supabase.rpc('submit_drill_review', {
+          p_card_id: event.cardId,
+          p_client_review_id: event.clientReviewId,
+          p_grade: event.grade,
+          p_reviewed_at: reviewedAt.toISOString(),
+        })
+
+        if (error) throw new Error(error.message)
+        return
+      }
+
       const { error } = await supabase.rpc('submit_scheduled_review', {
         p_card_id: event.cardId,
         p_client_review_id: event.clientReviewId,
