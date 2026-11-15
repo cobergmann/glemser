@@ -35,8 +35,8 @@ boundary. Next's own guidance is that proxy must not be used as an authorization
 
 ## Prerequisites
 
-- Node.js 26, as recorded in `.nvmrc`. `ts-fsrs` v6 needs 24 or newer, but the Vercel project
-  runs 26.x, so development matches it rather than trailing a major behind.
+- Node.js 24, as recorded in `.nvmrc`. `ts-fsrs` v6 needs 24 or newer, and the Vercel project
+  runs 24.x, so development matches production.
 - pnpm 10.
 
 The Supabase CLI is a pinned dev dependency, so `pnpm install` brings it. Run it as
