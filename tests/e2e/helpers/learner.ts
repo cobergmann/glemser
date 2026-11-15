@@ -111,6 +111,7 @@ export type CardSpec = {
   /** Writes a scheduled review at grade Good, which is what `card_coverage` looks for. */
   covered?: boolean
   suspended?: boolean
+  flagged?: boolean
 }
 
 export type SubjectSpec = {
@@ -155,8 +156,9 @@ async function seedDeck(learnerId: string, specs: SubjectSpec[]): Promise<Seeded
       for (const [index, card] of spec.cards.entries()) {
         const inserted = await client.query<{ id: string }>(
           `insert into cards
-             (learner_id, external_id, subject_id, chapter_id, question, answer, suspended)
-           values ($1, $2, $3, $4, $5, $6, $7) returning id`,
+             (learner_id, external_id, subject_id, chapter_id, question, answer,
+              suspended, flagged)
+           values ($1, $2, $3, $4, $5, $6, $7, $8) returning id`,
           [
             learnerId,
             Math.floor(Math.random() * 1_000_000_000) + index,
@@ -165,6 +167,7 @@ async function seedDeck(learnerId: string, specs: SubjectSpec[]): Promise<Seeded
             card.question,
             card.answer,
             card.suspended ?? false,
+            card.flagged ?? false,
           ],
         )
         const cardId = inserted.rows[0].id
@@ -297,6 +300,23 @@ export async function examDateFor(learnerId: string, subject: string): Promise<s
   const month = String(value.getMonth() + 1).padStart(2, '0')
   const day = String(value.getDate()).padStart(2, '0')
   return `${value.getFullYear()}-${month}-${day}`
+}
+
+export async function cardFlags(cardId: string): Promise<{ suspended: boolean; flagged: boolean }> {
+  const { rows } = await db().query<{ suspended: boolean; flagged: boolean }>(
+    `select suspended, flagged from cards where id = $1`,
+    [cardId],
+  )
+  if (rows.length === 0) throw new Error(`no card ${cardId}`)
+  return rows[0]
+}
+
+export async function timezoneFor(learnerId: string): Promise<string | null> {
+  const { rows } = await db().query<{ timezone: string }>(
+    `select timezone from learner_settings where learner_id = $1`,
+    [learnerId],
+  )
+  return rows.length === 0 ? null : rows[0].timezone
 }
 
 export async function cardCount(learnerId: string): Promise<number> {

@@ -188,7 +188,7 @@ remaining and required pace against the stored data by hand.
 - [x] T044 [P] [US3] `components/ExamCountdown.tsx` — days left, required pace, shortfall
       stated plainly
 - [x] T045 [US3] `app/readiness/page.tsx` and `app/readiness/[subjectId]/page.tsx`
-- [ ] T046 [US3] `app/settings/page.tsx` — exam dates, timezone, suspended and flagged cards
+- [x] T046 [US3] `app/settings/page.tsx` — exam dates, timezone, suspended and flagged cards
 
 ---
 

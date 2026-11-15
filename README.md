@@ -25,11 +25,12 @@ any subject it has just created.
 cards-a-day that exam demands, and a seven-day forecast. A pace beyond reach is stated plainly
 rather than softened.
 
-What is not there yet: a settings screen, drills, the phone install and the motivation layer.
-The missing settings screen is the one with teeth — an exam date can be set when an import
-creates the subject, but not changed or cleared afterwards without SQL, and the timezone is
-fixed at Europe/London. That is T046, and it is the next task in
-[`tasks.md`](specs/001-exam-driven-flashcards/tasks.md).
+`/settings` holds the exam dates, the timezone and the cards that have been suspended or
+flagged, so a date can be set, changed or cleared at any time and a suspended card has a way
+back into the queue.
+
+What is not there yet: drills, the phone install and the motivation layer. The next task is
+T047 in [`tasks.md`](specs/001-exam-driven-flashcards/tasks.md).
 
 ### The auth boundary
 

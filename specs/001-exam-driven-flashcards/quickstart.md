@@ -153,8 +153,8 @@ data — a reason that holds however the hosted project is configured.
 2. Import `flashcards_2026-11-10.csv` — 144 cards, four subjects, 29 chapters, all unseen.
 3. The import prompts for an exam date for each subject it has just created. Set COMP0066
    Programming → 2026-12-14 and COMP0068 CA&OS → 2026-12-15, and leave COMP0070 and COMP0178
-   blank until the May dates are published. Changing a date afterwards needs the settings
-   screen, which arrives with T046.
+   blank until the May dates are published — `/settings` can set, change or clear a date at
+   any time afterwards.
 4. Confirm the entry screen shows a daily target of roughly four unseen cards plus whatever is
    due, and that COMP0066 and COMP0068 cards are offered before the other two subjects.
 
