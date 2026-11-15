@@ -178,16 +178,16 @@ again; the card count rises exactly once and no existing schedule or history cha
 **Independent Test**: with a known deck and known exam dates, check the displayed counts, days
 remaining and required pace against the stored data by hand.
 
-- [ ] T040 [US3] `tests/e2e/readiness.spec.ts` — counts, countdown, required pace, the
+- [x] T040 [US3] `tests/e2e/readiness.spec.ts` — counts, countdown, required pace, the
       shortfall message, and a subject with no exam date
-- [ ] T041 [US3] `lib/actions/getReadiness.ts` and `getChapterReadiness.ts` over
+- [x] T041 [US3] `lib/actions/getReadiness.ts` and `getChapterReadiness.ts` over
       `card_confidence` and `card_coverage`
-- [ ] T042 [P] [US3] `lib/actions/getForecast.ts` — seven-day review volume (FR-027)
-- [ ] T043 [P] [US3] `components/StackMeter.tsx` — confident versus remaining as a stack, never
+- [x] T042 [P] [US3] `lib/actions/getForecast.ts` — seven-day review volume (FR-027)
+- [x] T043 [P] [US3] `components/StackMeter.tsx` — confident versus remaining as a stack, never
       a bare number (Principle II)
-- [ ] T044 [P] [US3] `components/ExamCountdown.tsx` — days left, required pace, shortfall
+- [x] T044 [P] [US3] `components/ExamCountdown.tsx` — days left, required pace, shortfall
       stated plainly
-- [ ] T045 [US3] `app/readiness/page.tsx` and `app/readiness/[subjectId]/page.tsx`
+- [x] T045 [US3] `app/readiness/page.tsx` and `app/readiness/[subjectId]/page.tsx`
 - [ ] T046 [US3] `app/settings/page.tsx` — exam dates, timezone, suspended and flagged cards
 
 ---

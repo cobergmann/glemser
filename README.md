@@ -21,9 +21,14 @@ through a tunnel and nothing is lost when the page is closed. The weekly CSV is 
 `/import`, which reports every row as added, skipped or rejected and asks for an exam date for
 any subject it has just created.
 
-What is not there yet: the readiness view, drills, the phone install, the motivation layer and
-a settings screen — so an exam date can be set when an import creates the subject, but not
-changed afterwards without SQL. That is T046. The next task is T040 in
+`/readiness` shows the stack per subject and per chapter, the countdown to each exam, the
+cards-a-day that exam demands, and a seven-day forecast. A pace beyond reach is stated plainly
+rather than softened.
+
+What is not there yet: a settings screen, drills, the phone install and the motivation layer.
+The missing settings screen is the one with teeth — an exam date can be set when an import
+creates the subject, but not changed or cleared afterwards without SQL, and the timezone is
+fixed at Europe/London. That is T046, and it is the next task in
 [`tasks.md`](specs/001-exam-driven-flashcards/tasks.md).
 
 ### The auth boundary
@@ -183,6 +188,16 @@ issued and the cookie format is the library's rather than a fixture's. It does t
 the sign-in screen offers only Google and Playwright cannot drive Google — and it does it
 against the local stack because these tests write data, which is a reason that stands however
 the hosted project's providers are configured.
+
+### What "confident" means
+
+`card_confidence` and `card_coverage` are SQL views, and they are the only definitions of
+confident and covered in the project — [`lib/readiness/compute.ts`](lib/readiness/compute.ts)
+reads them rather than re-deriving them, so the two cannot drift apart.
+
+Two rules there are easy to get backwards, and both come from the spec. A suspended card still
+counts as **not confident** and stays in the subject's total (FR-008); it is left out of the
+**pace** denominator, because a card the learner has set aside is not work the exam demands.
 
 ### Grades and the network
 
