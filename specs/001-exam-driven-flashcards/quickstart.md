@@ -38,8 +38,9 @@ the policies the constitution requires.
 1. In Google Cloud, create an OAuth 2.0 Web client.
 2. Authorised redirect URI: `https://<project-ref>.supabase.co/auth/v1/callback`.
 3. In Supabase, Authentication → Providers → Google: paste the client ID and secret.
-4. Disable every other provider, including email/password and magic links, so FR-034 holds at
-   the service.
+4. Leave email sign-in enabled only if you need a test account that can reach the deployed
+   application; the interface never offers it. Disable every other provider. See the FR-034
+   amendment in [spec.md](./spec.md) for why this is not simply "Google only".
 5. Authentication → URL Configuration → Redirect URLs: add `http://localhost:3000/**` and the
    production origin.
 
@@ -140,10 +141,11 @@ reason: `process.env` outranks `.env.local` in Next's load order, so a test run 
 pointed at the hosted project by accident, and a dev server that already is cannot be
 adopted by one.
 
-Google is the only way into the application and Playwright cannot drive Google, so the suite
-signs in through `@supabase/ssr` against the local stack — which does allow email sign-in —
-and copies the cookies it writes into the browser. The cookie format therefore comes from the
-library rather than from a fixture that would drift the next time it changes.
+The sign-in screen offers only Google and Playwright cannot drive Google, so the suite signs
+in through `@supabase/ssr` against the local stack and copies the cookies it writes into the
+browser. The cookie format therefore comes from the library rather than from a fixture that
+would drift the next time it changes. The local stack is the target because these tests write
+data — a reason that holds however the hosted project is configured.
 
 ## First run with real data
 

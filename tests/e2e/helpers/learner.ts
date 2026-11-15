@@ -1,14 +1,14 @@
 /**
  * A signed-in learner with a known deck.
  *
- * Google is the only way into the application, and an end-to-end test cannot
- * drive Google. So the session is built the way the application itself would
- * end up with one: `@supabase/ssr` signs in against the local stack and we
- * record the cookies it writes, rather than hand-assembling a cookie whose
- * format would drift the next time the library changes it.
+ * The sign-in screen offers only Google, and an end-to-end test cannot drive
+ * Google. So the session is built the way the application itself would end up
+ * with one: `@supabase/ssr` signs in against the local stack and we record the
+ * cookies it writes, rather than hand-assembling a cookie whose format would
+ * drift the next time the library changes it.
  *
- * The local stack has email sign-in enabled; the hosted project does not, and
- * this file never touches the hosted project.
+ * Always the local stack. These tests write data, so the hosted project is out
+ * of bounds whatever providers it happens to accept.
  */
 
 import { randomUUID } from 'node:crypto'
