@@ -10,12 +10,16 @@ Read the spec before changing behaviour.
 
 ## Current state
 
-Phases 1 and 2 of nine are complete. The schema and its RLS policies, the scheduler core, the
-CSV import and the `pnpm seed` command are in place; Google sign-in gates the application; and
-the deployment at <https://glemser.vercel.app> has been confirmed end to end. There is no
-flashcard behaviour yet — no review session, no readiness view, no progress — so a signed-in
-learner reaches a placeholder. That begins at T026 in
-[`tasks.md`](specs/001-exam-driven-flashcards/tasks.md).
+Phases 1 to 3 of nine are complete, which means the application works: a signed-in learner
+opens it, sees what is due, and grades cards whose next review never falls after that
+subject's exam. The schema and its RLS policies, the scheduler core, the CSV import and the
+`pnpm seed` command are in place, and the deployment at <https://glemser.vercel.app> has been
+confirmed end to end.
+
+What is not there yet: the import screen (cards arrive by `pnpm seed` for now), the readiness
+view, drills, the phone install and the motivation layer. Grades are saved one at a time and
+a lost connection fails the grade rather than buffering it — that is T034. The next task is
+T034 in [`tasks.md`](specs/001-exam-driven-flashcards/tasks.md).
 
 ### The auth boundary
 
@@ -74,20 +78,20 @@ point.
 
 ## Scripts
 
-| Script              | What it does                                                           |
-| ------------------- | ---------------------------------------------------------------------- |
-| `pnpm dev`          | Development server                                                     |
-| `pnpm build`        | Production build                                                       |
-| `pnpm start`        | Serve a production build                                               |
-| `pnpm lint`         | ESLint                                                                 |
-| `pnpm typecheck`    | `tsc --noEmit`                                                         |
-| `pnpm format`       | Rewrite files with Prettier                                            |
-| `pnpm format:check` | Check formatting without writing                                       |
-| `pnpm test`         | Unit tests (Vitest, `tests/unit`)                                      |
-| `pnpm test:watch`   | Unit tests in watch mode                                               |
-| `pnpm test:db`      | Database tests (Vitest, `tests/db`) — needs the local stack; see below |
-| `pnpm test:e2e`     | End-to-end tests (Playwright, desktop and mobile viewports)            |
-| `pnpm seed`         | Import a CSV into the local database for development                   |
+| Script              | What it does                                                              |
+| ------------------- | ------------------------------------------------------------------------- |
+| `pnpm dev`          | Development server                                                        |
+| `pnpm build`        | Production build                                                          |
+| `pnpm start`        | Serve a production build                                                  |
+| `pnpm lint`         | ESLint                                                                    |
+| `pnpm typecheck`    | `tsc --noEmit`                                                            |
+| `pnpm format`       | Rewrite files with Prettier                                               |
+| `pnpm format:check` | Check formatting without writing                                          |
+| `pnpm test`         | Unit tests (Vitest, `tests/unit`)                                         |
+| `pnpm test:watch`   | Unit tests in watch mode                                                  |
+| `pnpm test:db`      | Database tests (Vitest, `tests/db`) — needs the local stack; see below    |
+| `pnpm test:e2e`     | End-to-end tests (Playwright, desktop and mobile) — needs the local stack |
+| `pnpm seed`         | Import a CSV into the local database for development                      |
 
 `pnpm test:e2e` needs browsers once:
 
@@ -151,6 +155,27 @@ The tests exercise RLS the way Supabase enforces it: switching to the `authentic
 and setting the JWT claims PostgREST would set. They assert that no table in `public` is left
 without RLS, that every view is `security_invoker`, and that two learners cannot see each
 other's rows.
+
+### End-to-end tests
+
+`pnpm test:e2e` needs the API and auth services too, not just Postgres, so the exclusion list
+above is not enough for it:
+
+```bash
+pnpm supabase start
+```
+
+The suite serves the application itself on port 3100, with the local Supabase URL and key in
+the dev server's environment, and never reuses a server that is already running. Both are
+deliberate: `process.env` comes first in Next's environment load order, so `.env.local` cannot
+put the hosted project back, and a `pnpm dev` already pointed at the hosted project cannot be
+adopted by a test run that is about to write data. `tests/e2e/helpers/local-stack.ts` refuses
+to run at all against a non-local host.
+
+Google is the only way into the application, and Playwright cannot drive Google. The suite
+signs in through `@supabase/ssr` against the local stack, where email sign-in is enabled, and
+copies the cookies it writes into the browser context — so the session is exactly the one the
+application would have issued, and the cookie format is the library's rather than a fixture's.
 
 ## Toolchain notes
 

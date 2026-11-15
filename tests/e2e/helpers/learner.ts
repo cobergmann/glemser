@@ -1,0 +1,248 @@
+/**
+ * A signed-in learner with a known deck.
+ *
+ * Google is the only way into the application, and an end-to-end test cannot
+ * drive Google. So the session is built the way the application itself would
+ * end up with one: `@supabase/ssr` signs in against the local stack and we
+ * record the cookies it writes, rather than hand-assembling a cookie whose
+ * format would drift the next time the library changes it.
+ *
+ * The local stack has email sign-in enabled; the hosted project does not, and
+ * this file never touches the hosted project.
+ */
+
+import { randomUUID } from 'node:crypto'
+import type { BrowserContext } from '@playwright/test'
+import { createServerClient } from '@supabase/ssr'
+import { createClient } from '@supabase/supabase-js'
+import { Pool } from 'pg'
+import { localStack } from './local-stack'
+import { newCardState, reviewCard, type Grade } from '@/lib/scheduler/scheduler'
+
+export type SeededCard = {
+  cardId: string
+  question: string
+  answer: string
+}
+
+export type SeededSubject = {
+  subjectId: string
+  name: string
+  cards: SeededCard[]
+}
+
+let pool: Pool | undefined
+
+function db(): Pool {
+  pool ??= new Pool({ connectionString: localStack().dbUrl, max: 4 })
+  return pool
+}
+
+export async function closeDb(): Promise<void> {
+  await pool?.end()
+  pool = undefined
+}
+
+/** Creates a confirmed user on the local stack and returns their id and credentials. */
+async function createUser(): Promise<{ id: string; email: string; password: string }> {
+  const { apiUrl, serviceRoleKey } = localStack()
+  const admin = createClient(apiUrl, serviceRoleKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  })
+
+  const email = `learner-${randomUUID()}@example.test`
+  const password = randomUUID()
+
+  const { data, error } = await admin.auth.admin.createUser({
+    email,
+    password,
+    email_confirm: true,
+  })
+  if (error || !data.user) throw new Error(`could not create a test learner: ${error?.message}`)
+
+  return { id: data.user.id, email, password }
+}
+
+/**
+ * Signs in and copies the resulting cookies into the browser context, so the
+ * application sees exactly the session it would have issued itself.
+ */
+async function signIn(context: BrowserContext, email: string, password: string): Promise<void> {
+  const { apiUrl, anonKey } = localStack()
+  const written: { name: string; value: string }[] = []
+
+  const client = createServerClient(apiUrl, anonKey, {
+    cookies: {
+      getAll: () => [],
+      setAll: (cookies) => {
+        for (const { name, value } of cookies) written.push({ name, value })
+      },
+    },
+  })
+
+  const { error } = await client.auth.signInWithPassword({ email, password })
+  if (error) throw new Error(`could not sign the test learner in: ${error.message}`)
+  if (written.length === 0) throw new Error('sign-in wrote no cookies')
+
+  await context.addCookies(
+    written.map((cookie) => ({
+      name: cookie.name,
+      value: cookie.value,
+      domain: 'localhost',
+      path: '/',
+      httpOnly: false,
+      secure: false,
+      sameSite: 'Lax' as const,
+    })),
+  )
+}
+
+export type SubjectSpec = {
+  name: string
+  examDate: string | null
+  /** Cards already due. Omit `due` for an unseen card with no state row yet. */
+  cards: { question: string; answer: string; due?: string; lastGrade?: number }[]
+}
+
+/**
+ * Writes a deck straight to the database rather than importing a CSV: these
+ * tests are about the study loop, and going through the import screen would
+ * make every one of them depend on User Story 2.
+ */
+async function seedDeck(learnerId: string, specs: SubjectSpec[]): Promise<SeededSubject[]> {
+  const client = await db().connect()
+  try {
+    await client.query('begin')
+    await client.query(
+      `insert into learner_settings (learner_id, timezone) values ($1, 'Europe/London')
+       on conflict (learner_id) do nothing`,
+      [learnerId],
+    )
+
+    const seeded: SeededSubject[] = []
+
+    for (const spec of specs) {
+      const subject = await client.query<{ id: string }>(
+        `insert into subjects (learner_id, name, exam_date) values ($1, $2, $3) returning id`,
+        [learnerId, spec.name, spec.examDate],
+      )
+      const subjectId = subject.rows[0].id
+
+      const chapter = await client.query<{ id: string }>(
+        `insert into chapters (learner_id, subject_id, name) values ($1, $2, 'Chapter one')
+         returning id`,
+        [learnerId, subjectId],
+      )
+      const chapterId = chapter.rows[0].id
+
+      const cards: SeededCard[] = []
+      for (const [index, card] of spec.cards.entries()) {
+        const inserted = await client.query<{ id: string }>(
+          `insert into cards (learner_id, external_id, subject_id, chapter_id, question, answer)
+           values ($1, $2, $3, $4, $5, $6) returning id`,
+          [
+            learnerId,
+            Math.floor(Math.random() * 1_000_000_000) + index,
+            subjectId,
+            chapterId,
+            card.question,
+            card.answer,
+          ],
+        )
+        const cardId = inserted.rows[0].id
+
+        // Every card gets a state row, as the import does. The FSRS card is
+        // produced by the real scheduler rather than imitated here: a
+        // hand-written one is rejected by ts-fsrs, and a fixture that only
+        // looked like the real thing would test nothing.
+        const due = card.due ?? new Date().toISOString()
+        const yesterday = new Date(Date.now() - 86_400_000)
+
+        let fsrsCard = await newCardState(yesterday)
+        let reps = 0
+
+        if (card.lastGrade != null) {
+          // A card the learner has already answered: state and stability come
+          // from a genuine review, so it is not treated as unseen by the
+          // queue, which always offers new cards regardless of their due date.
+          const reviewed = await reviewCard({
+            fsrsCard,
+            grade: card.lastGrade as Grade,
+            now: yesterday,
+            examDate: spec.examDate,
+            timeZone: 'Europe/London',
+          })
+          fsrsCard = reviewed.fsrsCard
+          reps = reviewed.reps
+        }
+
+        // The column and the card must agree on when this card is next due.
+        fsrsCard = { ...fsrsCard, dueAt: due }
+
+        await client.query(
+          `insert into card_states
+             (card_id, learner_id, fsrs_card, due, scheduled_days, reps, lapses, last_grade)
+           values ($1, $2, $3::jsonb, $4, 0, $5, 0, $6)`,
+          [cardId, learnerId, JSON.stringify(fsrsCard), due, reps, card.lastGrade ?? null],
+        )
+
+        cards.push({ cardId, question: card.question, answer: card.answer })
+      }
+
+      seeded.push({ subjectId, name: spec.name, cards })
+    }
+
+    await client.query('commit')
+    return seeded
+  } catch (error) {
+    await client.query('rollback')
+    throw error
+  } finally {
+    client.release()
+  }
+}
+
+export type Learner = {
+  id: string
+  subjects: SeededSubject[]
+}
+
+/** A signed-in learner whose deck is exactly `specs`. */
+export async function signedInLearner(
+  context: BrowserContext,
+  specs: SubjectSpec[],
+): Promise<Learner> {
+  const user = await createUser()
+  const subjects = await seedDeck(user.id, specs)
+  await signIn(context, user.email, user.password)
+  return { id: user.id, subjects }
+}
+
+/** The card's stored schedule, for assertions the interface cannot make. */
+export async function cardState(
+  cardId: string,
+): Promise<{ due: Date; scheduledDays: number; clamped: boolean; lastGrade: number | null }> {
+  const { rows } = await db().query<{
+    due: Date
+    scheduled_days: number
+    clamped: boolean
+    last_grade: number | null
+  }>(`select due, scheduled_days, clamped, last_grade from card_states where card_id = $1`, [
+    cardId,
+  ])
+  if (rows.length === 0) throw new Error(`no card_states row for ${cardId}`)
+  return {
+    due: rows[0].due,
+    scheduledDays: rows[0].scheduled_days,
+    clamped: rows[0].clamped,
+    lastGrade: rows[0].last_grade,
+  }
+}
+
+export async function reviewCount(learnerId: string): Promise<number> {
+  const { rows } = await db().query<{ count: string }>(
+    `select count(*)::text as count from reviews where learner_id = $1`,
+    [learnerId],
+  )
+  return Number(rows[0].count)
+}
