@@ -20,7 +20,15 @@ import { supabaseAnonKey, supabaseUrl } from '@/lib/env'
 import { safeRedirectTarget } from '@/lib/auth/redirect-target'
 
 /** Paths reachable without a session. */
-const PUBLIC_PATHS = ['/sign-in', '/auth/callback', '/auth/sign-out']
+const PUBLIC_PATHS = [
+  '/sign-in',
+  '/auth/callback',
+  '/auth/sign-out',
+  // The service worker precaches this at install time, before anyone has
+  // signed in. Redirected, it would cache the sign-in page as the offline
+  // fallback and show that to a signed-in learner in a tunnel.
+  '/offline',
+]
 
 function isPublic(pathname: string): boolean {
   return PUBLIC_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`))
@@ -75,5 +83,10 @@ export async function proxy(request: NextRequest) {
 export const config = {
   // Everything except static assets. Next's auth guidance recommends running
   // on all routes so the session refresh is not missed.
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)'],
+  // sw.js and the manifest are named explicitly: neither ends in an image
+  // extension, so without this the worker cannot even be fetched while
+  // signed out and the browser never offers to install the application.
+  matcher: [
+    '/((?!_next/static|_next/image|favicon.ico|sw.js|manifest.webmanifest|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)',
+  ],
 }

@@ -242,9 +242,21 @@ async function seedDeck(learnerId: string, specs: SubjectSpec[]): Promise<Seeded
   }
 }
 
+export type Credentials = { email: string; password: string }
+
 export type Learner = {
   id: string
   subjects: SeededSubject[]
+  /** So the same learner can be signed in on a second device. */
+  credentials: Credentials
+}
+
+/**
+ * Signs an existing learner into another browser context — a second device,
+ * with its own cookie jar, sharing one account.
+ */
+export async function signInAs(context: BrowserContext, credentials: Credentials): Promise<void> {
+  await signIn(context, credentials.email, credentials.password)
 }
 
 /** A signed-in learner whose deck is exactly `specs`. */
@@ -255,7 +267,11 @@ export async function signedInLearner(
   const user = await createUser()
   const subjects = await seedDeck(user.id, specs)
   await signIn(context, user.email, user.password)
-  return { id: user.id, subjects }
+  return {
+    id: user.id,
+    subjects,
+    credentials: { email: user.email, password: user.password },
+  }
 }
 
 /** The card's stored schedule, for assertions the interface cannot make. */

@@ -27,10 +27,11 @@ rather than softened.
 
 `/settings` holds the exam dates, the timezone and the cards that have been suspended or
 flagged, so a date can be set, changed or cleared at any time and a suspended card has a way
-back into the queue.
+back into the queue. The application installs to a phone home screen and opens without browser
+chrome.
 
-What is not there yet: drills, the phone install and the motivation layer. The next task is
-T047 in [`tasks.md`](specs/001-exam-driven-flashcards/tasks.md).
+What is not there yet: drills and the motivation layer. The next task is T050 in
+[`tasks.md`](specs/001-exam-driven-flashcards/tasks.md).
 
 ### The auth boundary
 
@@ -199,6 +200,20 @@ reads them rather than re-deriving them, so the two cannot drift apart.
 Two rules there are easy to get backwards, and both come from the spec. A suspended card still
 counts as **not confident** and stays in the subject's total (FR-008); it is left out of the
 **pace** denominator, because a card the learner has set aside is not work the exam demands.
+
+### The service worker caches almost nothing
+
+[`public/sw.js`](public/sw.js) exists so the application installs to a home screen, not so it
+works offline. Its caching rule is an **allow-list of one prefix**, `/_next/static/`, which is
+content-hashed and holds no learner data. Navigations always go to the network and fall back
+to [`/offline`](app/offline/page.tsx), which says so.
+
+That shape is deliberate. A deny-list would have been one forgotten pattern away from caching
+a page of someone's cards or an RSC payload, and a cache is per-origin rather than
+per-session, so a stale authenticated page would be a real hazard. There is a test that reads
+every cache the worker has filled and fails on anything outside the allow-list.
+
+There are no push or notification handlers, because FR-045 forbids reminders.
 
 ### Grades and the network
 

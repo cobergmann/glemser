@@ -1,0 +1,154 @@
+/**
+ * T048 and T049 — the phone install.
+ *
+ * Two claims are worth testing and one is worth testing hardest: that the
+ * application can be installed at all, that a standalone launch resumes
+ * signed in, and that the service worker caches nothing belonging to a
+ * learner. The last is the one that would be a real failure, because a cache
+ * is per-origin rather than per-session.
+ */
+
+import { devices, expect, test } from '@playwright/test'
+import { closeDb, signInAs, signedInLearner } from './helpers/learner'
+
+const CARDS = [
+  { question: 'First question', answer: 'First answer' },
+  { question: 'Second question', answer: 'Second answer' },
+]
+
+test.afterAll(async () => {
+  await closeDb()
+})
+
+test('the manifest is served and describes an installable, standalone app', async ({
+  page,
+  context,
+}) => {
+  await signedInLearner(context, [])
+
+  const response = await page.request.get('/manifest.webmanifest')
+  expect(response.ok()).toBe(true)
+
+  const manifest = (await response.json()) as {
+    display: string
+    start_url: string
+    icons: { sizes: string; purpose?: string }[]
+  }
+
+  expect(manifest.display).toBe('standalone')
+  // The entry screen, not /study: opening straight into a card would skip
+  // the due count, which is what says whether a session is worth starting.
+  expect(manifest.start_url).toBe('/')
+  expect(manifest.icons.map((icon) => icon.sizes)).toContain('512x512')
+  expect(manifest.icons.some((icon) => icon.purpose === 'maskable')).toBe(true)
+})
+
+test('the worker and the manifest are reachable before anyone signs in', async ({ page }) => {
+  // No learner, no cookies. The browser fetches both while signed out, and
+  // proxy.ts redirecting either one would stop the install being offered.
+  const worker = await page.request.get('/sw.js')
+  expect(worker.status()).toBe(200)
+  expect(worker.headers()['content-type']).toContain('javascript')
+  expect(worker.headers()['cache-control']).toContain('no-store')
+
+  const manifest = await page.request.get('/manifest.webmanifest')
+  expect(manifest.status()).toBe(200)
+
+  const offline = await page.request.get('/offline')
+  expect(offline.status()).toBe(200)
+  expect(await offline.text()).toContain('No connection')
+})
+
+test('T048: the worker activates and the session survives a relaunch', async ({
+  page,
+  context,
+}) => {
+  await signedInLearner(context, [{ name: 'Programming', examDate: null, cards: CARDS }])
+
+  await page.goto('/')
+  await expect(page.getByText('2 cards due')).toBeVisible()
+
+  const active = await page.evaluate(async () => {
+    const registration = await navigator.serviceWorker.ready
+    return Boolean(registration.active)
+  })
+  expect(active).toBe(true)
+
+  // A standalone launch is a fresh load of start_url with the worker already
+  // installed. The session lives in cookies, so it should still be there.
+  await page.goto('/')
+  await expect(page.getByText('2 cards due')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Study' })).toBeVisible()
+})
+
+test('the worker caches static assets and nothing belonging to a learner', async ({
+  page,
+  context,
+}) => {
+  await signedInLearner(context, [{ name: 'Programming', examDate: null, cards: CARDS }])
+
+  await page.goto('/')
+  await page.evaluate(() => navigator.serviceWorker.ready)
+  await page.goto('/study')
+  await page.waitForLoadState('networkidle')
+
+  const cached = await page.evaluate(async () => {
+    const names = await caches.keys()
+    const urls: string[] = []
+    for (const name of names) {
+      const cache = await caches.open(name)
+      for (const request of await cache.keys()) urls.push(request.url)
+    }
+    return urls
+  })
+
+  // Something was cached, or the test proves nothing.
+  expect(cached.length).toBeGreaterThan(0)
+
+  const paths = cached.map((url) => new URL(url).pathname)
+  const allowed = paths.filter(
+    (path) =>
+      path.startsWith('/_next/static/') ||
+      path === '/offline' ||
+      path === '/icon-192.png' ||
+      path === '/apple-touch-icon.png',
+  )
+
+  // An allow-list, asserted as one: anything else in there is a bug, and the
+  // failure message should say exactly what leaked.
+  expect(paths.filter((path) => !allowed.includes(path))).toEqual([])
+  expect(paths).not.toContain('/study')
+  expect(paths.some((path) => path.startsWith('/api/'))).toBe(false)
+})
+
+test('T049: a card graded on one device is no longer due on another', async ({
+  page,
+  context,
+  browser,
+}) => {
+  const learner = await signedInLearner(context, [
+    { name: 'Programming', examDate: null, cards: CARDS },
+  ])
+
+  await page.goto('/study')
+  await page.getByRole('button', { name: 'Show answer' }).click()
+  await page.getByRole('button', { name: 'Good' }).click()
+  await expect(page.getByTestId('unsaved-count')).toBeHidden()
+
+  // A second device: its own cookie jar, its own viewport, one account.
+  const phone = await browser.newContext({ ...devices['Pixel 7'] })
+  try {
+    await signInAs(phone, learner.credentials)
+    const phonePage = await phone.newPage()
+
+    await phonePage.goto('/')
+    await expect(phonePage.getByText('1 card due')).toBeVisible()
+
+    await phonePage.goto('/study')
+    await expect(phonePage.getByText('1 of 1')).toBeVisible()
+    // The card graded on the laptop is the one that is gone.
+    await expect(phonePage.getByText('Second question')).toBeVisible()
+  } finally {
+    await phone.close()
+  }
+})
