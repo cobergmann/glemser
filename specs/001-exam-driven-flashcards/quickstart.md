@@ -126,7 +126,24 @@ list and pulls every service image, so reach for it only when you mean it.
 pnpm test:e2e
 ```
 
-Playwright, one journey per user story, against a local instance with a seeded deck.
+Playwright, one journey per user story, against a local instance with a seeded deck. Unlike
+the database tests it needs the API and auth services as well as Postgres, so start the whole
+stack:
+
+```bash
+pnpm supabase start
+```
+
+The suite serves the application on port 3100 with the local Supabase URL and key in its
+environment, and never reuses a `pnpm dev` already running. Both guards exist for the same
+reason: `process.env` outranks `.env.local` in Next's load order, so a test run cannot be
+pointed at the hosted project by accident, and a dev server that already is cannot be
+adopted by one.
+
+Google is the only way into the application and Playwright cannot drive Google, so the suite
+signs in through `@supabase/ssr` against the local stack — which does allow email sign-in —
+and copies the cookies it writes into the browser. The cookie format therefore comes from the
+library rather than from a fixture that would drift the next time it changes.
 
 ## First run with real data
 

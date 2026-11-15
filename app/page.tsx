@@ -1,22 +1,53 @@
+import Link from 'next/link'
 import { requireLearner } from '@/lib/auth/session'
+import { getEntryState } from '@/lib/actions/getEntryState'
 
 export default async function Home() {
   // The auth boundary. Every page that reads learner data calls this, rather
   // than relying on the layout or on proxy.ts.
-  const learner = await requireLearner()
+  await requireLearner()
+
+  const { dueCount, nextExam } = await getEntryState()
+  const clear = dueCount === 0
 
   return (
-    <main className="mx-auto flex min-h-dvh max-w-xl flex-col justify-center gap-4 px-4">
-      <h1 className="text-2xl font-semibold tracking-tight">Glemser</h1>
-      <p className="text-sm opacity-70">
-        Signed in{learner.email ? ` as ${learner.email}` : ''}. The entry screen — due count, daily
-        target and one-tap Study — arrives with T033.
-      </p>
+    <main className="mx-auto flex min-h-dvh max-w-xl flex-col justify-center gap-6 px-4">
+      <div className="flex flex-col gap-2">
+        <h1 className="text-2xl font-semibold tracking-tight">Glemser</h1>
+        {nextExam && (
+          <p className="text-sm opacity-70">
+            {nextExam.subject} in {nextExam.daysLeft === 1 ? '1 day' : `${nextExam.daysLeft} days`}
+          </p>
+        )}
+      </div>
+
+      {clear ? (
+        // An empty screen is the one thing the all-clear state must not be
+        // (FR-028). Drilling is the offer the spec makes here; the scope
+        // picker it needs lands with T052, so this says so rather than
+        // linking to a page that does not exist.
+        <div className="flex flex-col gap-2">
+          <p className="text-lg">You are clear for today.</p>
+          <p className="text-sm opacity-70">
+            Nothing is due. Drilling a chapter ahead of schedule arrives with T052.
+          </p>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-3">
+          <p className="text-lg" data-testid="due-count">
+            {dueCount === 1 ? '1 card due' : `${dueCount} cards due`}
+          </p>
+          <Link
+            href="/study"
+            className="flex min-h-12 items-center justify-center rounded-lg border border-black/15 px-4 text-sm font-medium dark:border-white/20"
+          >
+            Study
+          </Link>
+        </div>
+      )}
+
       <form action="/auth/sign-out" method="post">
-        <button
-          type="submit"
-          className="min-h-12 rounded-lg border border-black/15 px-4 text-sm font-medium dark:border-white/20"
-        >
+        <button type="submit" className="min-h-12 text-sm underline underline-offset-4 opacity-60">
           Sign out
         </button>
       </form>

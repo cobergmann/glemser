@@ -123,23 +123,23 @@ bounded by the subject's exam date.
 each next review date is consistent with FSRS for the grade given and never falls after that
 card's subject exam date.
 
-- [ ] T026 [US1] `tests/e2e/study.spec.ts` covering spec scenarios 1–6: exam-order queue, four
+- [x] T026 [US1] `tests/e2e/study.spec.ts` covering spec scenarios 1–6: exam-order queue, four
       grade options, clamped interval, Again re-presentation, the all-clear empty state, and a
       grade surviving a mid-session close
-- [ ] T027 [P] [US1] `components/CardFace.tsx` — question and answer as Markdown with
+- [x] T027 [P] [US1] `components/CardFace.tsx` — question and answer as Markdown with
       `remark-gfm` and `rehype-sanitize`, raw HTML disabled, readable at phone width
-- [ ] T028 [P] [US1] `components/GradeBar.tsx` — Again, Hard, Good, Easy, fixed to the bottom
+- [x] T028 [P] [US1] `components/GradeBar.tsx` — Again, Hard, Good, Easy, fixed to the bottom
       of the viewport so it does not move with answer length (FR-033), keys 1–4 on desktop
-- [ ] T029 [US1] `lib/actions/getSessionQueue.ts` for `mode: 'scheduled'` — whole queue in one
+- [x] T029 [US1] `lib/actions/getSessionQueue.ts` for `mode: 'scheduled'` — whole queue in one
       request, per the contract
-- [ ] T030 [US1] `lib/actions/submitGrade.ts` — load state and exam date, build the subject's
+- [x] T030 [US1] `lib/actions/submitGrade.ts` — load state and exam date, build the subject's
       scheduler, `scheduler.review()`, write `card_states` and `reviews` in one transaction,
       return `GradeResult`; idempotent on `clientReviewId`
-- [ ] T031 [US1] `tests/unit/submitGrade.idempotence.test.ts` — a replayed `clientReviewId`
+- [x] T031 [US1] `tests/unit/submitGrade.idempotence.test.ts` — a replayed `clientReviewId`
       returns the stored result and does not advance the card a second time
-- [ ] T032 [US1] `app/study/page.tsx` — session runner holding the queue client-side,
+- [x] T032 [US1] `app/study/page.tsx` — session runner holding the queue client-side,
       re-queueing a card graded Again before the session can end (FR-018)
-- [ ] T033 [US1] `app/page.tsx` — entry screen: due count, one-tap Study, and the all-clear
+- [x] T033 [US1] `app/page.tsx` — entry screen: due count, one-tap Study, and the all-clear
       state offering a drill instead of an empty screen
 - [ ] T034 [US1] Client grade buffer: queue `GradeEvent`s in memory, flush to
       `POST /api/grades` on reconnect and on page hide, show an unobtrusive unsaved indicator

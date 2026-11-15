@@ -468,7 +468,10 @@ additional_redirect_urls = [
 # Google is the only way in (FR-034, T006). Verified against the live project:
 # the password grant returns `email_provider_disabled`, and OTP returns
 # `otp_disabled`. The local defaults above would re-open email sign-up on a
-# push, so the hosted values are stated explicitly.
+# push, so the hosted value is stated explicitly.
+#
+# `enabled` alone, not `enable_signup`: the latter is deprecated for removal in
+# CLI v4, and turning the provider off already keeps sign-up out of the diff —
+# checked, rather than assumed, before dropping it.
 [remotes.production.auth.email]
 enabled = false
-enable_signup = false
