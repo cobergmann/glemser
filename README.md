@@ -17,10 +17,13 @@ subject's exam. The schema and its RLS policies, the scheduler core, the CSV imp
 confirmed end to end.
 
 Grades are buffered on the device and flushed in the background, so a session continues
-through a tunnel and nothing is lost when the page is closed.
+through a tunnel and nothing is lost when the page is closed. The weekly CSV is imported from
+`/import`, which reports every row as added, skipped or rejected and asks for an exam date for
+any subject it has just created.
 
-What is not there yet: the import screen (cards arrive by `pnpm seed` for now), the readiness
-view, drills, the phone install and the motivation layer. The next task is T036 in
+What is not there yet: the readiness view, drills, the phone install, the motivation layer and
+a settings screen — so an exam date can be set when an import creates the subject, but not
+changed afterwards without SQL. That is T046. The next task is T040 in
 [`tasks.md`](specs/001-exam-driven-flashcards/tasks.md).
 
 ### The auth boundary
