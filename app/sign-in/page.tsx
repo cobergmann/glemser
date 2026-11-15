@@ -7,10 +7,14 @@ import { GoogleSignInButton } from './google-button'
 export const metadata: Metadata = { title: 'Sign in · Glemser' }
 
 /**
- * Google is the only way in (FR-034). There is deliberately no email/password
- * or magic-link form here, and the other providers are disabled at the
- * Supabase project too, so the rule holds at the service and not just in the
- * interface.
+ * Google is the only way in through this screen (FR-034): there is deliberately
+ * no email/password or magic-link form.
+ *
+ * The Supabase project does also accept email sign-in, so the rule holds in the
+ * interface and not at the service — see the FR-034 amendment in spec.md. It
+ * exists so a test account can reach the deployed application, which Google's
+ * passkey challenge otherwise prevents. Nothing here should grow a second form
+ * on the strength of it.
  */
 
 const MESSAGES: Record<string, string> = {

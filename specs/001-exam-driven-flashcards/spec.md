@@ -318,8 +318,15 @@ the grades given.
 
 **Account and data**
 
-- **FR-034**: System MUST authenticate the learner through Google, and MUST offer no other
-  sign-in method.
+- **FR-034**: System MUST offer Google as the only sign-in method in the interface.
+
+  _Amended 2026-11-15._ As written, this also required that no other method exist at the
+  service. The Supabase project now accepts email sign-in as well, so that a test account can
+  reach the deployed application — Google's passkey challenge makes that impossible otherwise.
+  Registration is open. This is a deliberate trade and not an oversight: FR-035 is what keeps
+  it safe, since every account sees only its own deck, and an account that signs up from
+  outside gets an empty one. The sign-in screen still offers no form but Google.
+
 - **FR-035**: System MUST scope all cards, scheduling state, history and progress to the
   signed-in account, with no cross-account visibility.
 - **FR-036**: System MUST keep a single deck state shared across the learner's devices.

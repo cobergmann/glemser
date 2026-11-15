@@ -127,11 +127,15 @@ a default that moves.
 
 ## R10. Authentication
 
-**Decision**: Supabase Auth with Google as the only provider, via `@supabase/ssr` 0.12 and
-cookie-based sessions, so Server Actions and route handlers see the session.
+**Decision**: Supabase Auth via `@supabase/ssr` 0.12 and cookie-based sessions, so Server
+Actions and route handlers see the session. Google is the only provider the interface offers.
 
-Email/password and magic links are disabled in the Supabase dashboard, not merely hidden in
-the UI, so FR-034 holds at the service and not only in the client.
+**Revised 2026-11-15.** Email sign-in is enabled at the service as well. The original
+decision disabled it so that FR-034 held at the service and not only in the client; that
+stopped being workable once the account holder's Google sign-in required a passkey, which no
+automated check can complete. Email is a way in for a test account, not a product feature —
+nothing in the interface mentions it. Registration is open, and R2's per-learner RLS is what
+makes that acceptable rather than merely survivable.
 
 ## R11. How unseen cards enter the queue
 

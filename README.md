@@ -172,10 +172,12 @@ put the hosted project back, and a `pnpm dev` already pointed at the hosted proj
 adopted by a test run that is about to write data. `tests/e2e/helpers/local-stack.ts` refuses
 to run at all against a non-local host.
 
-Google is the only way into the application, and Playwright cannot drive Google. The suite
-signs in through `@supabase/ssr` against the local stack, where email sign-in is enabled, and
-copies the cookies it writes into the browser context — so the session is exactly the one the
-application would have issued, and the cookie format is the library's rather than a fixture's.
+The suite signs in through `@supabase/ssr` against the local stack and copies the cookies it
+writes into the browser context, so the session is exactly the one the application would have
+issued and the cookie format is the library's rather than a fixture's. It does this because
+the sign-in screen offers only Google and Playwright cannot drive Google — and it does it
+against the local stack because these tests write data, which is a reason that stands however
+the hosted project's providers are configured.
 
 ## Toolchain notes
 

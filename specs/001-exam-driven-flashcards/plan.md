@@ -194,7 +194,7 @@ points system anywhere in the structure above.
 | FR-029, FR-030          | `app/study/drill/`; `submitGrade` writes no `card_states` row in drill mode                     |
 | FR-031                  | Client grade buffer, `POST /api/grades`, `client_review_id`; R6                                 |
 | FR-032                  | Queue derived from `due` on every call, so resume needs no stored session                       |
-| FR-034 – FR-036         | Supabase Auth (Google only), RLS on all tables, server-side scheduling; R2, R10                 |
+| FR-034 – FR-036         | Supabase Auth (Google in the interface; see the FR-034 amendment), RLS on all tables; R2, R10   |
 | FR-037                  | Serwist manifest and shell service worker; R7                                                   |
 | FR-038                  | `GET /api/export`                                                                               |
 | FR-039                  | `learner_settings.timezone`, `lib/day.ts`, `daily_activity` view; R12                           |

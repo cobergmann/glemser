@@ -465,13 +465,26 @@ additional_redirect_urls = [
   "https://glemser.vercel.app/**",
 ]
 
-# Google is the only way in (FR-034, T006). Verified against the live project:
-# the password grant returns `email_provider_disabled`, and OTP returns
-# `otp_disabled`. The local defaults above would re-open email sign-up on a
-# push, so the hosted value is stated explicitly.
+# Email sign-in, enabled at the service on 2026-11-15 so a test account can
+# reach the deployment; the interface still offers only Google. See the FR-034
+# amendment in specs/001-exam-driven-flashcards/spec.md.
 #
-# `enabled` alone, not `enable_signup`: the latter is deprecated for removal in
-# CLI v4, and turning the provider off already keeps sign-up out of the diff —
-# checked, rather than assumed, before dropping it.
+# Stated here because the hosted values must survive a push, and the direction
+# of that risk has flipped: this block previously read `enabled = false`, so a
+# push would now have switched email sign-in back off. Checked against the live
+# project rather than assumed — the password grant returns `invalid_credentials`,
+# which is the provider answering.
+#
+# `enable_confirmations` is pinned because the local default is off. Pushing
+# that would let an open registration in without confirming an address, which
+# is a wider door than the one actually chosen.
 [remotes.production.auth.email]
-enabled = false
+enabled = true
+enable_confirmations = true
+# The rest are pinned to the live values so a push to auth.email is a no-op.
+# They read as cosmetic, but with registration open the local defaults are the
+# weaker end of each: an email a second rather than one a minute, and a
+# six-digit code rather than eight.
+double_confirm_changes = false
+max_frequency = "1m0s"
+otp_length = 8

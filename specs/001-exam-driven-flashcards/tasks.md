@@ -36,8 +36,9 @@ Single Next.js application at the repository root, per plan.md: `app/`, `lib/`,
       `pnpm test` and `pnpm test:e2e` scripts
 - [x] T005 [P] Add `.env.example` with `NEXT_PUBLIC_SUPABASE_URL`,
       `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `NEXT_PUBLIC_SITE_URL` and no values
-- [x] T006 Create the Supabase project, enable Google as the only auth provider, disable
-      email/password and magic links, and `supabase link` the CLI
+- [x] T006 Create the Supabase project, enable Google as the auth provider the interface
+      offers, and `supabase link` the CLI. Email sign-in was later enabled at the service so a
+      test account can reach the deployment; see the FR-034 amendment in spec.md
 - [x] T007 Create the Vercel project, pin Node 26.x, add the three environment variables
 
 ---
