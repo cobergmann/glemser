@@ -239,6 +239,46 @@ export async function cardState(
   }
 }
 
+/**
+ * A subject's exam date as `YYYY-MM-DD`, or null.
+ *
+ * node-postgres turns a DATE into a Date at local midnight, and formatting
+ * that through toISOString shifts the day for anyone west of UTC — so the
+ * parts are read locally instead.
+ */
+export async function examDateFor(learnerId: string, subject: string): Promise<string | null> {
+  const { rows } = await db().query<{ exam_date: Date | string | null }>(
+    `select exam_date from subjects where learner_id = $1 and name = $2`,
+    [learnerId, subject],
+  )
+  if (rows.length === 0) throw new Error(`no subject named ${subject} for this learner`)
+
+  const value = rows[0].exam_date
+  if (value === null) return null
+  if (typeof value === 'string') return value.slice(0, 10)
+
+  const month = String(value.getMonth() + 1).padStart(2, '0')
+  const day = String(value.getDate()).padStart(2, '0')
+  return `${value.getFullYear()}-${month}-${day}`
+}
+
+export async function cardCount(learnerId: string): Promise<number> {
+  const { rows } = await db().query<{ count: string }>(
+    `select count(*)::text as count from cards where learner_id = $1`,
+    [learnerId],
+  )
+  return Number(rows[0].count)
+}
+
+/** Cards that have a scheduling state. Should always equal cardCount. */
+export async function cardStateCount(learnerId: string): Promise<number> {
+  const { rows } = await db().query<{ count: string }>(
+    `select count(*)::text as count from card_states where learner_id = $1`,
+    [learnerId],
+  )
+  return Number(rows[0].count)
+}
+
 export async function reviewCount(learnerId: string): Promise<number> {
   const { rows } = await db().query<{ count: string }>(
     `select count(*)::text as count from reviews where learner_id = $1`,

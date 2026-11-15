@@ -161,13 +161,13 @@ motivation.
 **Independent Test**: import a file into a deck that already has review history, then import it
 again; the card count rises exactly once and no existing schedule or history changes.
 
-- [ ] T036 [US2] `tests/e2e/import.spec.ts` — a fresh file adds cards; the same file imported
+- [x] T036 [US2] `tests/e2e/import.spec.ts` — a fresh file adds cards; the same file imported
       twice adds none and reports nothing new; a malformed header is rejected whole
-- [ ] T037 [US2] `lib/actions/importCsv.ts` — wrap `lib/import/`, write the `import_batches`
+- [x] T037 [US2] `lib/actions/importCsv.ts` — wrap `lib/import/`, write the `import_batches`
       row, return `ImportReport`
-- [ ] T038 [US2] `app/import/page.tsx` — upload, then the added / skipped / rejected report
+- [x] T038 [US2] `app/import/page.tsx` — upload, then the added / skipped / rejected report
       with reasons against ids
-- [ ] T039 [US2] Prompt for an exam date when an import creates a new subject (FR-021)
+- [x] T039 [US2] Prompt for an exam date when an import creates a new subject (FR-021)
 
 ---
 

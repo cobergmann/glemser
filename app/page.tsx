@@ -46,6 +46,10 @@ export default async function Home() {
         </div>
       )}
 
+      <Link href="/import" className="text-sm underline underline-offset-4 opacity-70">
+        Import this week&rsquo;s cards
+      </Link>
+
       <form action="/auth/sign-out" method="post">
         <button type="submit" className="min-h-12 text-sm underline underline-offset-4 opacity-60">
           Sign out
