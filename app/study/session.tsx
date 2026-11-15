@@ -47,6 +47,9 @@ export function StudySession({ initialQueue }: Props) {
   // at event time, by which point the commit has happened.
   const bufferRef = useRef(buffer)
   const flushing = useRef(false)
+  /** A flush was asked for while one was in flight, and still needs doing. */
+  const flushAgain = useRef(false)
+  const flushRef = useRef<() => void>(() => {})
 
   useEffect(() => {
     bufferRef.current = buffer
@@ -56,7 +59,16 @@ export function StudySession({ initialQueue }: Props) {
 
   const flush = useCallback(async () => {
     const events = flushOrder(bufferRef.current)
-    if (events.length === 0 || flushing.current) return
+    if (events.length === 0) return
+
+    if (flushing.current) {
+      // Do not simply drop this. A request made while offline can stay
+      // pending rather than failing fast, so the `online` event often lands
+      // mid-flight — and swallowing it leaves the backlog stuck for ever,
+      // because a failed flush changes no state and so triggers nothing.
+      flushAgain.current = true
+      return
+    }
     flushing.current = true
 
     try {
@@ -75,8 +87,18 @@ export function StudySession({ initialQueue }: Props) {
       // which is the entire point of holding them.
     } finally {
       flushing.current = false
+      if (flushAgain.current) {
+        flushAgain.current = false
+        // After a tick, so a settle() from the flush just finished has been
+        // committed and the buffer is read at its new value, not its old one.
+        setTimeout(() => flushRef.current(), 0)
+      }
     }
   }, [])
+
+  useEffect(() => {
+    flushRef.current = () => void flush()
+  }, [flush])
 
   // Flushing is driven by the buffer changing, not by the grade handler.
   // Calling it inline there read the ref before React had committed the new

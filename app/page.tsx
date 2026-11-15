@@ -46,9 +46,14 @@ export default async function Home() {
         </div>
       )}
 
-      <Link href="/import" className="text-sm underline underline-offset-4 opacity-70">
-        Import this week&rsquo;s cards
-      </Link>
+      <div className="flex flex-col gap-2">
+        <Link href="/readiness" className="text-sm underline underline-offset-4 opacity-70">
+          How ready am I?
+        </Link>
+        <Link href="/import" className="text-sm underline underline-offset-4 opacity-70">
+          Import this week&rsquo;s cards
+        </Link>
+      </div>
 
       <form action="/auth/sign-out" method="post">
         <button type="submit" className="min-h-12 text-sm underline underline-offset-4 opacity-60">

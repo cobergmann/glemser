@@ -97,11 +97,27 @@ async function signIn(context: BrowserContext, email: string, password: string):
   )
 }
 
+export type CardSpec = {
+  question: string
+  answer: string
+  due?: string
+  lastGrade?: number
+  /**
+   * `card_confidence` calls a card confident at 21 days or more with a last
+   * grade above Again, so readiness fixtures set this rather than hoping a
+   * real review lands on the right side of the line.
+   */
+  scheduledDays?: number
+  /** Writes a scheduled review at grade Good, which is what `card_coverage` looks for. */
+  covered?: boolean
+  suspended?: boolean
+}
+
 export type SubjectSpec = {
   name: string
   examDate: string | null
   /** Cards already due. Omit `due` for an unseen card with no state row yet. */
-  cards: { question: string; answer: string; due?: string; lastGrade?: number }[]
+  cards: CardSpec[]
 }
 
 /**
@@ -138,8 +154,9 @@ async function seedDeck(learnerId: string, specs: SubjectSpec[]): Promise<Seeded
       const cards: SeededCard[] = []
       for (const [index, card] of spec.cards.entries()) {
         const inserted = await client.query<{ id: string }>(
-          `insert into cards (learner_id, external_id, subject_id, chapter_id, question, answer)
-           values ($1, $2, $3, $4, $5, $6) returning id`,
+          `insert into cards
+             (learner_id, external_id, subject_id, chapter_id, question, answer, suspended)
+           values ($1, $2, $3, $4, $5, $6, $7) returning id`,
           [
             learnerId,
             Math.floor(Math.random() * 1_000_000_000) + index,
@@ -147,6 +164,7 @@ async function seedDeck(learnerId: string, specs: SubjectSpec[]): Promise<Seeded
             chapterId,
             card.question,
             card.answer,
+            card.suspended ?? false,
           ],
         )
         const cardId = inserted.rows[0].id
@@ -182,9 +200,28 @@ async function seedDeck(learnerId: string, specs: SubjectSpec[]): Promise<Seeded
         await client.query(
           `insert into card_states
              (card_id, learner_id, fsrs_card, due, scheduled_days, reps, lapses, last_grade)
-           values ($1, $2, $3::jsonb, $4, 0, $5, 0, $6)`,
-          [cardId, learnerId, JSON.stringify(fsrsCard), due, reps, card.lastGrade ?? null],
+           values ($1, $2, $3::jsonb, $4, $5, $6, 0, $7)`,
+          [
+            cardId,
+            learnerId,
+            JSON.stringify(fsrsCard),
+            due,
+            card.scheduledDays ?? 0,
+            reps,
+            card.lastGrade ?? null,
+          ],
         )
+
+        if (card.covered) {
+          // `card_coverage` asks whether a scheduled review ever graded this
+          // card Good or better; nothing else about the row matters to it.
+          await client.query(
+            `insert into reviews
+               (learner_id, card_id, client_review_id, grade, mode, reviewed_at)
+             values ($1, $2, gen_random_uuid(), 3, 'scheduled', now())`,
+            [learnerId, cardId],
+          )
+        }
 
         cards.push({ cardId, question: card.question, answer: card.answer })
       }
