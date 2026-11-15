@@ -4,7 +4,7 @@
   "private": true,
   "description": "Exam-driven spaced repetition flashcards",
   "engines": {
-    "node": ">=24"
+    "node": ">=26"
   },
   "packageManager": "pnpm@10.15.0",
   "scripts": {

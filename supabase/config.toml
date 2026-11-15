@@ -424,3 +424,51 @@ enabled = true
 # formatted with uppercase keywords, indent 2, max width 180, trailing commas,
 # and column/key alignment. Set to "null" to emit raw, unformatted SQL.
 # format_options = "{\"keywordCase\":\"upper\",\"indent\":2,\"maxWidth\":180,\"commaStyle\":\"trailing\"}"
+
+# ---------------------------------------------------------------------------
+# Hosted project overrides.
+#
+# Everything above configures the LOCAL stack that `supabase start` runs. The
+# hosted project is a different deployment with different URLs, so its auth
+# settings are declared here instead of being written over the local ones.
+#
+# Without this block `supabase config push` sends the local values — site_url
+# http://127.0.0.1:3000 and an allow-list with no production origin in it —
+# which silently breaks Google sign-in on https://glemser.vercel.app. The
+# learner completes the Google round-trip, Supabase refuses the unlisted
+# redirect, and the session cookie lands on whatever site_url happens to say.
+#
+# Check before and after any push:
+#   pnpm supabase config diff
+#
+# The Google provider's client ID and secret are deliberately NOT declared
+# here. They are credentials, they live in the dashboard, and naming them in
+# this file would mean resolving env() placeholders on every config command.
+#
+# This block covers what breaks or weakens sign-in, not every setting. A diff
+# against the hosted project still reports MFA, SMS and pooler values that are
+# Supabase platform defaults; they are left alone so that platform changes do
+# not turn into permanent noise here. That is the reason a push is checked
+# rather than trusted.
+# ---------------------------------------------------------------------------
+
+[remotes.production]
+project_id = "ehyeethtcpikypcrgzmh"
+
+[remotes.production.auth]
+site_url = "https://glemser.vercel.app"
+# Both forms are needed: the bare origin, and `/**` because the callback
+# carries a `next` query string.
+additional_redirect_urls = [
+  "http://localhost:3000/**",
+  "https://glemser.vercel.app/",
+  "https://glemser.vercel.app/**",
+]
+
+# Google is the only way in (FR-034, T006). Verified against the live project:
+# the password grant returns `email_provider_disabled`, and OTP returns
+# `otp_disabled`. The local defaults above would re-open email sign-up on a
+# push, so the hosted values are stated explicitly.
+[remotes.production.auth.email]
+enabled = false
+enable_signup = false

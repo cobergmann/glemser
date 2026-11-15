@@ -23,11 +23,11 @@ inside this pnpm project fails outright.
 `.env.local` for development, Vercel project settings for deployment. An `.env.example`
 with these keys and no values is committed; `.env*` is otherwise git-ignored.
 
-| Variable                        | Purpose                                                                   |
-| ------------------------------- | ------------------------------------------------------------------------- |
-| `NEXT_PUBLIC_SUPABASE_URL`      | Supabase project URL                                                      |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase anon key; safe in the browser because RLS gates every table      |
-| `NEXT_PUBLIC_SITE_URL`          | Origin used to build the OAuth redirect (`http://localhost:3000` locally) |
+| Variable                        | Purpose                                                                     |
+| ------------------------------- | --------------------------------------------------------------------------- |
+| `NEXT_PUBLIC_SUPABASE_URL`      | Supabase project URL                                                        |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase anon key; safe in the browser because RLS gates every table        |
+| `NEXT_PUBLIC_SITE_URL`          | Playwright `baseURL` only; the OAuth redirect uses `window.location.origin` |
 
 There is deliberately no service-role key. Every operation runs as the signed-in learner so
 that RLS is the single enforcement point; a service-role key in the application would bypass
@@ -149,11 +149,17 @@ vercel env add NEXT_PUBLIC_SUPABASE_ANON_KEY
 vercel env add NEXT_PUBLIC_SITE_URL
 ```
 
-Set the Node.js version to 24.x in Vercel project settings, and pin it in `package.json`:
+Set the Node.js version to 26.x in Vercel project settings, and keep `package.json` and
+`.nvmrc` on the same major so development and production do not drift:
 
 ```json
-{ "engines": { "node": ">=24" } }
+{ "engines": { "node": ">=26" } }
 ```
+
+The production origin must also be in Supabase's redirect allow-list, or the learner completes
+the Google round-trip and is then bounced to whatever `site_url` says. Those values are declared
+in the `[remotes.production]` block of `supabase/config.toml`; check them with
+`pnpm supabase config diff`.
 
 After the first deployment, add the production origin to Supabase's redirect URLs, then install
 the app to the phone home screen and confirm it resumes signed in.

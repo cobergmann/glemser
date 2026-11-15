@@ -36,9 +36,9 @@ Single Next.js application at the repository root, per plan.md: `app/`, `lib/`,
       `pnpm test` and `pnpm test:e2e` scripts
 - [x] T005 [P] Add `.env.example` with `NEXT_PUBLIC_SUPABASE_URL`,
       `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `NEXT_PUBLIC_SITE_URL` and no values
-- [ ] T006 Create the Supabase project, enable Google as the only auth provider, disable
+- [x] T006 Create the Supabase project, enable Google as the only auth provider, disable
       email/password and magic links, and `supabase link` the CLI
-- [ ] T007 Create the Vercel project, pin Node 24.x, add the three environment variables
+- [x] T007 Create the Vercel project, pin Node 26.x, add the three environment variables
 
 ---
 
@@ -107,7 +107,7 @@ cards in the database. User Story 2 delivers the learner-facing import screen on
       is `lib/import/persist.ts`, behind an `ImportStore` port: the seed drives it over a
       direct Postgres connection, and T037 will drive the same code over the learner's
       Supabase client
-- [ ] T025 Deploy to Vercel and confirm Google sign-in works against the deployed origin
+- [x] T025 Deploy to Vercel and confirm Google sign-in works against the deployed origin
 
 **Checkpoint**: signed-in empty shell, schema protected by RLS, scheduler and import logic
 proven by tests. User stories can begin.

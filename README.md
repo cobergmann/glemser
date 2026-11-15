@@ -10,10 +10,12 @@ Read the spec before changing behaviour.
 
 ## Current state
 
-Phase 1 of nine is complete, and Phase 2 is under way. The schema, its RLS policies and the
-scheduler core are in place, and Google sign-in gates the application. There is no flashcard
-behaviour yet — no import, no review session, no progress — so a signed-in learner reaches a
-placeholder. Those begin at T024 in [`tasks.md`](specs/001-exam-driven-flashcards/tasks.md).
+Phases 1 and 2 of nine are complete. The schema and its RLS policies, the scheduler core, the
+CSV import and the `pnpm seed` command are in place; Google sign-in gates the application; and
+the deployment at <https://glemser.vercel.app> has been confirmed end to end. There is no
+flashcard behaviour yet — no review session, no readiness view, no progress — so a signed-in
+learner reaches a placeholder. That begins at T026 in
+[`tasks.md`](specs/001-exam-driven-flashcards/tasks.md).
 
 ### The auth boundary
 
@@ -27,7 +29,8 @@ boundary. Next's own guidance is that proxy must not be used as an authorization
 
 ## Prerequisites
 
-- Node.js 24 or newer. `ts-fsrs` v6 requires it, and the deployment target is pinned to 24.
+- Node.js 26, as recorded in `.nvmrc`. `ts-fsrs` v6 needs 24 or newer, but the Vercel project
+  runs 26.x, so development matches it rather than trailing a major behind.
 - pnpm 10.
 
 The Supabase CLI is a pinned dev dependency, so `pnpm install` brings it. Run it as
@@ -150,6 +153,12 @@ without RLS, that every view is `security_invoker`, and that two learners cannot
 other's rows.
 
 ## Toolchain notes
+
+`supabase/config.toml` configures the **local** stack. The hosted project's auth settings live
+in the `[remotes.production]` block at the end of that file, because the two need different
+URLs and a `supabase config push` carrying the local ones would break Google sign-in in
+production. Run `pnpm supabase config diff` before and after any push. The Google client ID and
+secret are not in the file; they are credentials and stay in the Supabase dashboard.
 
 TypeScript is pinned to 6.0 even though 7.0 is released, because `typescript-eslint` throws when
 loaded against TypeScript 7 and takes `eslint-config-next` with it. Linting is a required gate,
