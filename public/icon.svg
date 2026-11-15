@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Glemser">
+  <rect width="512" height="512" rx="112" fill="#0a0a0a"/>
+  <!-- A stack of cards seen at a slight offset: the thing the application is
+       a replacement for, and the metaphor the readiness view uses. -->
+  <rect x="128" y="150" width="256" height="170" rx="20" fill="#ffffff" opacity="0.28"/>
+  <rect x="112" y="186" width="288" height="186" rx="22" fill="#ffffff" opacity="0.55"/>
+  <rect x="96" y="222" width="320" height="200" rx="24" fill="#ffffff"/>
+  <!-- The confident share of the stack, in the same green as the meter. -->
+  <rect x="128" y="372" width="140" height="18" rx="9" fill="#059669"/>
+  <rect x="276" y="372" width="108" height="18" rx="9" fill="#0a0a0a" opacity="0.15"/>
+</svg>

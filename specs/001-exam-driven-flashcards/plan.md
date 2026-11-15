@@ -22,7 +22,7 @@ load against it, so the whole toolchain pins to 6.0 — see R14.
 
 **Primary Dependencies**: Next.js 16.4 (App Router), React 19.3, `ts-fsrs` 6.0 (FSRS-7),
 `@supabase/supabase-js` 2.119, `@supabase/ssr` 0.12, Tailwind CSS 4.3, Zod 4.6,
-Papa Parse 5.7 (CSV), Serwist 9.5 (web app manifest and installability only)
+Papa Parse 5.7 (CSV), a hand-written manifest and service worker (installability only; see R7)
 
 **Storage**: Supabase Postgres, Row Level Security on every table, SQL migrations under
 `supabase/migrations/`. No ORM.
@@ -195,7 +195,7 @@ points system anywhere in the structure above.
 | FR-031                  | Client grade buffer, `POST /api/grades`, `client_review_id`; R6                                 |
 | FR-032                  | Queue derived from `due` on every call, so resume needs no stored session                       |
 | FR-034 – FR-036         | Supabase Auth (Google in the interface; see the FR-034 amendment), RLS on all tables; R2, R10   |
-| FR-037                  | Serwist manifest and shell service worker; R7                                                   |
+| FR-037                  | Web app manifest and hand-written shell service worker; R7                                      |
 | FR-038                  | `GET /api/export`                                                                               |
 | FR-039                  | `learner_settings.timezone`, `lib/day.ts`, `daily_activity` view; R12                           |
 | FR-040, FR-042          | `daily_activity` view, `getEntryState`, `TargetRing`, `StreakBadge`                             |

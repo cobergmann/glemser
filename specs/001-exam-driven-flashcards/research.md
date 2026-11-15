@@ -101,12 +101,26 @@ resolution, which contradicts both the stated constraint and Principle IV.
 
 ## R7. What the PWA layer does
 
-**Decision**: Serwist 9.5 for a web app manifest, icons and an app-shell service worker so
-the application installs to the home screen and opens without browser chrome (FR-037).
+**Decision**: a web app manifest, icons and an app-shell service worker, so the application
+installs to the home screen and opens without browser chrome (FR-037).
 
 The service worker caches the shell only. Card data, schedules and review history are never
 cached, so "installed" never implies "usable offline" — which keeps the honest limitation in
 the spec honest.
+
+**Revised 2026-11-15: written by hand, not with Serwist.** The original decision named
+Serwist 9.5. Its Next.js integration, `@serwist/next`, is built on `@serwist/webpack-plugin`,
+and Next 16 makes Turbopack the default bundler — adopting it would mean building the whole
+application with `--webpack` for the sake of a service worker. The alternative, `@serwist/cli`,
+brings esbuild and a second build step.
+
+Neither is worth it here, because the requirement is unusual: this worker must cache almost
+nothing. What it does cache is expressed as an allow-list of one prefix, `/_next/static/`,
+which is content-hashed and holds no learner data. A deny-list would have been one forgotten
+pattern away from caching a page of someone's cards, and a cache is per-origin rather than
+per-session. Forty lines that can be read in full are a better guarantee of that than a
+framework configured to do very little. The `serwist` dependency is removed, since nothing
+imports it.
 
 ## R8. CSV parsing
 

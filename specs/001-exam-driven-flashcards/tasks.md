@@ -30,7 +30,7 @@ Single Next.js application at the repository root, per plan.md: `app/`, `lib/`,
       root; set `engines.node` to `>=24` in `package.json`
 - [x] T002 [P] Add runtime dependencies: `ts-fsrs@6`, `@supabase/supabase-js@2`,
       `@supabase/ssr@0`, `zod@4`, `papaparse@5`, `react-markdown@10`, `remark-gfm@4`,
-      `rehype-sanitize@6`, `serwist@9`
+      `rehype-sanitize@6`. (`serwist@9` was added here and later removed; see R7)
 - [x] T003 [P] Configure ESLint and Prettier
 - [x] T004 [P] Configure Vitest (`tests/unit`, `tests/db`) and Playwright (`tests/e2e`), with
       `pnpm test` and `pnpm test:e2e` scripts
@@ -199,11 +199,12 @@ remaining and required pace against the stored data by hand.
 **Independent Test**: grade on one device, open the other, and confirm the schedule, counts and
 streak agree.
 
-- [ ] T047 [US4] Serwist manifest, icons and an app-shell service worker that caches the shell
-      only — no card data, no schedules, no history (R7)
-- [ ] T048 [US4] `tests/e2e/install.spec.ts` — the app resumes signed in from a standalone
+- [x] T047 [US4] Web app manifest, icons and an app-shell service worker that caches the shell
+      only — no card data, no schedules, no history (R7). Written by hand rather than with
+      Serwist, which would have forced the build onto webpack; see the R7 revision
+- [x] T048 [US4] `tests/e2e/install.spec.ts` — the app resumes signed in from a standalone
       launch
-- [ ] T049 [US4] Cross-device check: grade on desktop, confirm on a mobile viewport that the
+- [x] T049 [US4] Cross-device check: grade on desktop, confirm on a mobile viewport that the
       cards are no longer due and the counts match
 
 ---
