@@ -39,7 +39,7 @@ Single Next.js application at the repository root, per plan.md: `app/`, `lib/`,
 - [x] T006 Create the Supabase project, enable Google as the auth provider the interface
       offers, and `supabase link` the CLI. Email sign-in was later enabled at the service so a
       test account can reach the deployment; see the FR-034 amendment in spec.md
-- [x] T007 Create the Vercel project, pin Node 26.x, add the three environment variables
+- [x] T007 Create the Vercel project, pin Node 24.x, add the three environment variables
 
 ---
 

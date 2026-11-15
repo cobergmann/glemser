@@ -168,12 +168,15 @@ vercel env add NEXT_PUBLIC_SUPABASE_ANON_KEY
 vercel env add NEXT_PUBLIC_SITE_URL
 ```
 
-Set the Node.js version to 26.x in Vercel project settings, and keep `package.json` and
+Set the Node.js version to 24.x in Vercel project settings, and keep `package.json` and
 `.nvmrc` on the same major so development and production do not drift:
 
 ```json
-{ "engines": { "node": ">=26" } }
+{ "engines": { "node": ">=24" } }
 ```
+
+Vercel checks the project's Node version against `engines` and fails the build when the two
+disagree, so changing one without the other breaks deployment rather than quietly differing.
 
 The production origin must also be in Supabase's redirect allow-list, or the learner completes
 the Google round-trip and is then bounced to whatever `site_url` says. Those values are declared
