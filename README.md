@@ -10,7 +10,7 @@ Read the spec before changing behaviour.
 
 ## Current state
 
-Phases 1 to 3 of nine are complete, which means the application works: a signed-in learner
+Phases 1 to 7 of nine are complete, which means the application works: a signed-in learner
 opens it, sees what is due, and grades cards whose next review never falls after that
 subject's exam. The schema and its RLS policies, the scheduler core, the CSV import and the
 `pnpm seed` command are in place, and the deployment at <https://glemser.vercel.app> has been
@@ -30,8 +30,14 @@ flagged, so a date can be set, changed or cleared at any time and a suspended ca
 back into the queue. The application installs to a phone home screen and opens without browser
 chrome.
 
-What is not there yet: drills and the motivation layer. The next task is T050 in
-[`tasks.md`](specs/001-exam-driven-flashcards/tasks.md).
+`/study/drill` is the cram path: pick a subject, then the whole subject or one chapter, and
+optionally only the cards that are not yet confident. Every card in the scope is offered
+whether or not it is due, and a drill changes no schedule at all — it is written to review
+history and nothing else, so cramming before an exam cannot corrupt the spacing that follows
+it. Drills are also counted separately from scheduled review, so they do not feed the streak.
+
+What is not there yet: the motivation layer — streak, daily target and the session summary.
+The next task is T054 in [`tasks.md`](specs/001-exam-driven-flashcards/tasks.md).
 
 ### The auth boundary
 
@@ -214,6 +220,17 @@ per-session, so a stale authenticated page would be a real hazard. There is a te
 every cache the worker has filled and fails on anything outside the allow-list.
 
 There are no push or notification handlers, because FR-045 forbids reminders.
+
+### A drill cannot move a card
+
+FR-030 says a drill is recorded and changes nothing, and the code is arranged so that there is
+no path by which it could. [`lib/review/submit.ts`](lib/review/submit.ts) hands the store a
+`state` to write for a scheduled review and `null` for a drill, so a drill never carries a
+schedule to persist — rather than carrying one behind a flag the store is trusted to honour.
+The store then calls `submit_drill_review`, a function whose only statement is the `reviews`
+insert: it cannot touch `card_states` even if a future edit passes it something it should not
+have. `tests/unit/drill.test.ts` asserts the absence, and `tests/e2e/drill.spec.ts` compares
+the whole `card_states` row either side of a drilled grade.
 
 ### Grades and the network
 

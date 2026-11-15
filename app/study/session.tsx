@@ -20,6 +20,7 @@ import Link from 'next/link'
 import { CardFace } from '@/components/CardFace'
 import { GradeBar } from '@/components/GradeBar'
 import type { QueuedCard } from '@/lib/actions/getSessionQueue'
+import type { SessionMode } from '@/lib/review/submit'
 import {
   addGrade,
   emptyBuffer,
@@ -32,9 +33,17 @@ import { Grades, type Grade } from '@/lib/scheduler/scheduler'
 
 const GRADES_ENDPOINT = '/api/grades'
 
-type Props = { initialQueue: QueuedCard[] }
+type Props = {
+  initialQueue: QueuedCard[]
+  /**
+   * Scheduled review unless told otherwise. The runner is the same either
+   * way — the queue arrives whole, Again re-presents, grades are buffered —
+   * and the mode rides on each event so the server decides what it means.
+   */
+  mode?: SessionMode
+}
 
-export function StudySession({ initialQueue }: Props) {
+export function StudySession({ initialQueue, mode = 'scheduled' }: Props) {
   const [queue, setQueue] = useState(initialQueue)
   const [index, setIndex] = useState(0)
   const [revealed, setRevealed] = useState(false)
@@ -153,7 +162,7 @@ export function StudySession({ initialQueue }: Props) {
         clientReviewId: crypto.randomUUID(),
         cardId: card.cardId,
         grade: value,
-        mode: 'scheduled' as const,
+        mode,
         reviewedAt: new Date().toISOString(),
       }
 
@@ -170,7 +179,7 @@ export function StudySession({ initialQueue }: Props) {
       setIndex((current) => current + 1)
       setRevealed(false)
     },
-    [card],
+    [card, mode],
   )
 
   const unsaved = buffer.pending.length
@@ -192,13 +201,19 @@ export function StudySession({ initialQueue }: Props) {
     </>
   )
 
+  const drilling = mode === 'drill'
+
   if (!card) {
     return (
       <main className="mx-auto flex min-h-dvh max-w-xl flex-col justify-center gap-4 px-4">
-        <h1 className="text-2xl font-semibold tracking-tight">Session complete</h1>
-        <p className="text-sm opacity-70">
-          {reviewed === 1 ? '1 card reviewed' : `${reviewed} cards reviewed`}. Nothing else is due
-          today.
+        <h1 className="text-2xl font-semibold tracking-tight">
+          {drilling ? 'Drill complete' : 'Session complete'}
+        </h1>
+        <p className="text-sm opacity-70" data-testid="session-mode">
+          {reviewed === 1 ? '1 card reviewed' : `${reviewed} cards reviewed`}
+          {drilling
+            ? ' in a drill, not scheduled review. No schedule changed.'
+            : '. Nothing else is due today.'}
         </p>
         {indicator}
         <Link href="/" className="text-sm underline underline-offset-4">
@@ -213,6 +228,7 @@ export function StudySession({ initialQueue }: Props) {
       <header className="flex items-baseline justify-between gap-3 text-xs opacity-60">
         <span>
           {card.subject} · {card.chapter}
+          {drilling && <span data-testid="drill-banner"> · drill, schedule untouched</span>}
         </span>
         <span aria-live="polite">
           {index + 1} of {queue.length}
