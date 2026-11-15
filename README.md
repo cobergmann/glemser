@@ -16,10 +16,12 @@ subject's exam. The schema and its RLS policies, the scheduler core, the CSV imp
 `pnpm seed` command are in place, and the deployment at <https://glemser.vercel.app> has been
 confirmed end to end.
 
+Grades are buffered on the device and flushed in the background, so a session continues
+through a tunnel and nothing is lost when the page is closed.
+
 What is not there yet: the import screen (cards arrive by `pnpm seed` for now), the readiness
-view, drills, the phone install and the motivation layer. Grades are saved one at a time and
-a lost connection fails the grade rather than buffering it — that is T034. The next task is
-T034 in [`tasks.md`](specs/001-exam-driven-flashcards/tasks.md).
+view, drills, the phone install and the motivation layer. The next task is T036 in
+[`tasks.md`](specs/001-exam-driven-flashcards/tasks.md).
 
 ### The auth boundary
 
@@ -178,6 +180,20 @@ issued and the cookie format is the library's rather than a fixture's. It does t
 the sign-in screen offers only Google and Playwright cannot drive Google — and it does it
 against the local stack because these tests write data, which is a reason that stands however
 the hosted project's providers are configured.
+
+### Grades and the network
+
+A grade is the one thing in the application that cannot be asked for again, so it is recorded
+on the device the moment it is given and the card advances at once;
+[`lib/review/buffer.ts`](lib/review/buffer.ts) holds the outstanding events and
+`POST /api/grades` saves them. Reconnecting flushes, and so does the page being hidden or
+closed — over `navigator.sendBeacon`, which outlives the document where a `fetch` would be
+cancelled with it.
+
+Every event carries a `clientReviewId` minted on the device, and `(learner_id,
+client_review_id)` is unique, so replaying a flush is safe at the database and not merely by
+convention. An event the server does not mention in its reply stays queued: assuming silence
+means success is how a grade disappears.
 
 ## Toolchain notes
 

@@ -142,10 +142,10 @@ card's subject exam date.
       re-queueing a card graded Again before the session can end (FR-018)
 - [x] T033 [US1] `app/page.tsx` — entry screen: due count, one-tap Study, and the all-clear
       state offering a drill instead of an empty screen
-- [ ] T034 [US1] Client grade buffer: queue `GradeEvent`s in memory, flush to
+- [x] T034 [US1] Client grade buffer: queue `GradeEvent`s in memory, flush to
       `POST /api/grades` on reconnect and on page hide, show an unobtrusive unsaved indicator
       (FR-031)
-- [ ] T035 [US1] `app/api/grades/route.ts` — batched flush in `reviewedAt` order, per-event
+- [x] T035 [US1] `app/api/grades/route.ts` — batched flush in `reviewedAt` order, per-event
       results, one failure not rolling back the others; test a sixty-second offline window
       losing no grade (SC-007)
 
