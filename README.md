@@ -13,8 +13,9 @@ Read the spec before changing behaviour.
 Phases 1 to 7 of nine are complete, which means the application works: a signed-in learner
 opens it, sees what is due, and grades cards whose next review never falls after that
 subject's exam. The schema and its RLS policies, the scheduler core, the CSV import and the
-`pnpm seed` command are in place, and the deployment at <https://glemser.vercel.app> has been
-confirmed end to end.
+`pnpm seed` command are in place. The deployment at <https://glemser.vercel.app> serves the
+sign-in screen and its database now holds the full schema, but no signed-in session has been run
+against it — treat the hosted side as unverified rather than confirmed.
 
 Grades are buffered on the device and flushed in the background, so a session continues
 through a tunnel and nothing is lost when the page is closed. The weekly CSV is imported from
@@ -82,10 +83,14 @@ pnpm supabase link --project-ref <project-ref>
 ```
 
 ```bash
-pnpm supabase db push
+pnpm supabase db push --remote
 ```
 
-`db push` applies the migrations in `supabase/migrations/` to the linked project.
+`db push` applies the migrations in `supabase/migrations/`, but **only to the local stack unless
+`--remote` is given**. Without the flag the CLI targets `127.0.0.1:54322` and reports "up to date"
+while the linked project stays untouched — which is how this project's hosted database sat empty
+through six migrations without anyone noticing. `pnpm supabase migration list --remote` shows what
+the linked project actually has, and is worth running before and after a push.
 
 Copy `.env.example` to `.env.local` and fill in all three values before running the app — the
 Supabase clients in `lib/supabase/` read them and throw a named error if one is missing.
