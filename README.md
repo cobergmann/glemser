@@ -10,9 +10,10 @@ Read the spec before changing behaviour.
 
 ## Current state
 
-Phases 1 to 8 of nine are complete, which means the application works: a signed-in learner
-opens it, sees what is due, and grades cards whose next review never falls after that
-subject's exam. The schema and its RLS policies, the scheduler core, the CSV import and the
+All nine phases of the plan are built, bar one task that cannot be done yet — the last
+paragraph of this section says which and why. The application works: a signed-in learner opens
+it, sees what is due, and grades cards whose next review never falls after that subject's
+exam. The schema and its RLS policies, the scheduler core, the CSV import and the
 `pnpm seed` command are in place. The deployment at <https://glemser.vercel.app> serves the
 sign-in screen and its database now holds the full schema, but no signed-in session has been run
 against it — treat the hosted side as unverified rather than confirmed.
@@ -41,9 +42,16 @@ The home screen carries the whole motivation layer: a ring for the day's target,
 consecutive days studied, and nothing else. Finishing a session shows what it came to —
 grades recorded, how many were recalled, and how each subject's confident count moved.
 
-What is not there yet: the close-out — the JSON export of cards and history, continuous
-integration on pull requests, and the constitution re-check. The next task is T059 in
-[`tasks.md`](specs/001-exam-driven-flashcards/tasks.md).
+`/settings` also hands the whole deck back: `GET /api/export` writes every card and every
+review ever recorded to one JSON file, with the five CSV columns intact so the cards can be
+imported again anywhere.
+
+The one open task is T063 in
+[`tasks.md`](specs/001-exam-driven-flashcards/tasks.md): the May 2027 exam dates for
+Algorithmics and Databases are not published yet, so those two subjects schedule without a
+clamp and queue behind the dated ones — which is what the spec says they should do until a
+date exists. `/settings` sets them the day the timetable appears, and nothing else waits on
+them.
 
 ### The auth boundary
 
@@ -74,6 +82,46 @@ pnpm dev
 
 The application runs at `http://localhost:3000`.
 
+### Environment variables
+
+`.env.local` in development, Vercel project settings in production. Copy `.env.example` and
+fill in all three — the Supabase clients in [`lib/supabase/`](lib/supabase/) read them and
+throw a named error if one is missing.
+
+| Variable                        | What it is                                                       |
+| ------------------------------- | ---------------------------------------------------------------- |
+| `NEXT_PUBLIC_SUPABASE_URL`      | The Supabase project URL                                         |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | The anon key. Safe in the browser, because RLS gates every table |
+| `NEXT_PUBLIC_SITE_URL`          | Playwright's `baseURL`, and nothing else — see below             |
+
+`NEXT_PUBLIC_SITE_URL` does **not** build the OAuth redirect. The sign-in button derives that
+from `window.location.origin`, so the callback always matches the origin the browser is on;
+which origins are accepted is Supabase's redirect allow-list, not this variable.
+
+There is deliberately no service-role key. Every operation runs as the signed-in learner so
+that Row Level Security is the single enforcement point — a service-role key in the
+application would bypass the policies the constitution requires.
+
+### Google sign-in
+
+The interface offers Google and nothing else. Setting it up is four steps in two dashboards:
+
+1. In Google Cloud, create an OAuth 2.0 **Web** client.
+2. Give it one authorised redirect URI: `https://<project-ref>.supabase.co/auth/v1/callback`.
+   The callback belongs to Supabase, not to this application.
+3. In Supabase, Authentication → Providers → Google: paste the client ID and secret, and
+   disable every other provider.
+4. Authentication → URL Configuration → Redirect URLs: add `http://localhost:3000/**` and the
+   production origin. Without the second one a learner completes the Google round-trip and is
+   then bounced to whatever `site_url` says.
+
+The client ID and secret live in the Supabase dashboard, not in `supabase/config.toml`. They
+are credentials, and the file is committed.
+
+Email sign-in may be left enabled if you need a test account that can reach the deployed
+application; the interface never offers it. The spec's FR-034 amendment explains why this is
+not simply "Google only".
+
 ### Database
 
 `supabase/config.toml` is committed, so a fresh checkout authenticates and links. Run each on
@@ -97,12 +145,9 @@ while the linked project stays untouched — which is how this project's hosted 
 through six migrations without anyone noticing. `pnpm supabase migration list --remote` shows what
 the linked project actually has, and is worth running before and after a push.
 
-Copy `.env.example` to `.env.local` and fill in all three values before running the app — the
-Supabase clients in `lib/supabase/` read them and throw a named error if one is missing.
-[`quickstart.md`](specs/001-exam-driven-flashcards/quickstart.md) documents the Supabase project
-and Google OAuth client they come from. There is deliberately no service-role key: every
-operation runs as the signed-in learner so that Row Level Security is the single enforcement
-point.
+Each migration creates its table together with its RLS policy and indexes, so a table cannot
+arrive unprotected. `tests/db/rls.test.ts` proves it after the fact: it asserts that no table
+in `public` is left without RLS.
 
 ## Scripts
 
@@ -207,6 +252,24 @@ the sign-in screen offers only Google and Playwright cannot drive Google — and
 against the local stack because these tests write data, which is a reason that stands however
 the hosted project's providers are configured.
 
+### Continuous integration
+
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every pull request, and on
+`main` as well because a merge can break what neither branch broke alone. Two jobs:
+
+- **Lint, types and unit tests** — `pnpm lint`, `pnpm format:check`, `pnpm typecheck`,
+  `pnpm test`. No Docker, so it finishes in a minute or two.
+- **Database and end-to-end tests** — starts the local Supabase stack, then `pnpm test:db`
+  (which carries the RLS check) and `pnpm test:e2e`. Traces from a failing run are uploaded
+  as an artifact.
+
+Every step is one of the commands above rather than a check rewritten in YAML, so CI and a
+local run cannot drift apart. `pnpm build` is deliberately absent: Vercel builds every pull
+request already.
+
+The workflow has no secrets and cannot reach the hosted project. It starts its own stack, and
+both suites refuse a non-local host.
+
 ### What "confident" means
 
 `card_confidence` and `card_coverage` are SQL views, and they are the only definitions of
@@ -239,6 +302,27 @@ happened as far as the deck is concerned, and the screen reports those counts se
 "before" half of the readiness movement is the snapshot the server rendered when the session
 opened: reconstructing each card's confidence from its history would mean re-deriving the
 `card_confidence` view's rule in TypeScript, and the two definitions would drift.
+
+### Exporting the deck
+
+`GET /api/export`, linked from `/settings`, is the whole of FR-038: every card, its scheduling
+state, and every review ever recorded, as one JSON file named for the learner's own day.
+
+Each card begins with the five columns the weekly CSV uses — `id`, `subject`, `chapter`,
+`question`, `answer` — under those names and in that order, with `id` the CSV's own id rather
+than the database uuid, so a deck can be imported again from its own export.
+[`tests/unit/export.test.ts`](tests/unit/export.test.ts) feeds the result back through
+`parseCardCsv` rather than trusting a comment about it.
+
+Two details are there for honesty rather than neatness. Every read is paged, because PostgREST
+caps a single response and a truncated history would look exactly like a complete one. And the
+file's counts are computed from what it actually contains, with any review whose card is not
+in the file listed under `unmatchedReviews` instead of dropped — the reads behind an export
+are several queries rather than one snapshot.
+
+A signed-out request gets a 401 and not a redirect. [`proxy.ts`](proxy.ts) sends page requests
+to the sign-in screen but leaves `/api/*` to answer for itself: redirected, a download would
+save the sign-in page as the learner's export, with a 200 on it.
 
 ### The service worker caches almost nothing
 
@@ -279,6 +363,35 @@ client_review_id)` is unique, so replaying a flush is safe at the database and n
 convention. An event the server does not mention in its reply stays queued: assuming silence
 means success is how a grade disappears.
 
+## Deployment
+
+Vercel, from `main`.
+
+```bash
+vercel link
+```
+
+```bash
+vercel env add NEXT_PUBLIC_SUPABASE_URL
+```
+
+```bash
+vercel env add NEXT_PUBLIC_SUPABASE_ANON_KEY
+```
+
+```bash
+vercel env add NEXT_PUBLIC_SITE_URL
+```
+
+Set the Node version to 24.x in the project settings and keep it in step with `.nvmrc` and
+`package.json`'s `engines` field. Vercel checks the project's version against `engines` and
+fails the build when the two disagree, which is the behaviour you want: changing one without
+the other breaks the deployment rather than quietly differing from development.
+
+The migrations are pushed separately, with `pnpm supabase db push --remote` as above — a
+deployment does not run them. And the production origin has to be in Supabase's redirect
+allow-list, or sign-in completes and then lands somewhere else.
+
 ## Toolchain notes
 
 `supabase/config.toml` configures the **local** stack. The hosted project's auth settings live
@@ -299,4 +412,6 @@ study — the app installs to a phone home screen and resumes signed in, but it 
 to start a session. Grades given during a brief drop mid-session are buffered and flushed on
 reconnect, so no work is lost on the Underground.
 
-This README is completed at T059, once the setup steps it describes actually exist.
+The May 2027 exam dates for Algorithmics and Databases are not set, because they are not
+published. Those two subjects schedule without an exam clamp until they are, and queue behind
+the subjects that have a date.

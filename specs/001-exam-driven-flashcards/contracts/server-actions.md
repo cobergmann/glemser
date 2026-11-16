@@ -208,14 +208,32 @@ IANA name. Redefines the day boundary for due dates, streak and target (FR-039).
 
 ### `GET /api/export`
 
-A route handler because it streams a file download. Returns cards plus the complete review
-history as JSON, with the CSV columns intact so the deck can be reconstructed (FR-038).
+A route handler because the result is a file to save: a download needs a real response with a
+`Content-Disposition` header, which an action cannot give. Returns cards plus the complete
+review history as JSON, with the CSV columns intact so the deck can be reconstructed (FR-038).
+
+The file is `{ format, schemaVersion, exportedAt, timeZone, counts, subjects, cards,
+unmatchedReviews }`. Each card opens with the five CSV columns — `id` (the CSV's own id, not
+the uuid), `subject`, `chapter`, `question`, `answer` — then `suspended`, `flagged`,
+`schedule` (null if the card has never been scheduled) and `reviews`, oldest first and drills
+included. `counts` is computed from the arrays after shaping rather than from what the route
+meant to write, and `unmatchedReviews` holds any review whose card is not in the file: the
+reads are several queries rather than one snapshot, and a silently shorter history would be
+the fifth principle inverted.
+
+Attached as `glemser-export-<the learner's day>.json`, with `Cache-Control: no-store, private`
+— this is the whole deck and nothing in between may keep a copy. Built in memory rather than
+streamed; at the scale in the plan (under 2,000 cards, under 100,000 reviews) that is a file of
+a few megabytes.
+
+Signed out it answers 401 rather than redirecting, which is why `proxy.ts` leaves `/api/*`
+alone. A redirect would be followed and the sign-in page saved as the export, with a 200 on it.
 
 ## Errors
 
 | Condition                                       | Result                                                                                           |
 | ----------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| Not signed in                                   | Redirect to sign-in; no partial write.                                                           |
+| Not signed in                                   | Pages and actions redirect to sign-in; a route handler answers 401. No partial write.            |
 | `cardId` not owned by the learner               | RLS yields no row; operation fails with a not-found error and writes nothing.                    |
 | Duplicate `clientReviewId`                      | Treated as success, reported under `alreadyApplied`.                                             |
 | `reviewedAt` in the future by more than an hour | Clamped to server time and recorded as such; a wrong device clock must not corrupt the schedule. |

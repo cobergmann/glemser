@@ -1,0 +1,100 @@
+# Continuous integration (T061).
+#
+# Every gate the constitution names runs here, on the same commands a
+# contributor runs locally — `pnpm lint`, `pnpm test`, `pnpm test:db` (which
+# carries the Row Level Security check from T012) and `pnpm test:e2e`. No step
+# reimplements a check in YAML, so CI and a local run cannot drift apart.
+#
+# Pull requests are the point of this file. `main` is built too, because a
+# merge can break what neither branch broke on its own.
+#
+# What is deliberately absent: `pnpm build`. Vercel builds every pull request
+# already, and a second production build here would cost minutes to tell us
+# the same thing.
+#
+# Nothing in this workflow can reach the hosted Supabase project. There are no
+# secrets, the database tests refuse any host that is not local, and the
+# end-to-end suite starts its own stack and points the dev server at it.
+
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Lint, types and unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      # The Node version comes from .nvmrc, so this file is not a third place
+      # to keep it in step with package.json's engines field.
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm lint
+
+      - run: pnpm format:check
+
+      - run: pnpm typecheck
+
+      - run: pnpm test
+
+  database:
+    name: Database and end-to-end tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # Chromium only: both Playwright projects are Chrome, one desktop and
+      # one phone-sized.
+      - run: pnpm exec playwright install --with-deps chromium
+
+      # The whole stack, not the trimmed list the database tests alone need:
+      # the end-to-end suite signs a learner in through the auth service and
+      # talks to the application through PostgREST.
+      - name: Start the local Supabase stack
+        run: pnpm supabase start
+
+      # Includes T012: no table in `public` without RLS, every view
+      # security_invoker, and two learners who cannot see each other's rows.
+      - run: pnpm test:db
+
+      - run: pnpm test:e2e
+
+      - name: Keep the failing traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-traces
+          path: test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Stop the stack
+        if: always()
+        run: pnpm supabase stop --no-backup
