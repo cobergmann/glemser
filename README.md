@@ -10,7 +10,7 @@ Read the spec before changing behaviour.
 
 ## Current state
 
-Phases 1 to 7 of nine are complete, which means the application works: a signed-in learner
+Phases 1 to 8 of nine are complete, which means the application works: a signed-in learner
 opens it, sees what is due, and grades cards whose next review never falls after that
 subject's exam. The schema and its RLS policies, the scheduler core, the CSV import and the
 `pnpm seed` command are in place. The deployment at <https://glemser.vercel.app> serves the
@@ -37,8 +37,13 @@ whether or not it is due, and a drill changes no schedule at all — it is writt
 history and nothing else, so cramming before an exam cannot corrupt the spacing that follows
 it. Drills are also counted separately from scheduled review, so they do not feed the streak.
 
-What is not there yet: the motivation layer — streak, daily target and the session summary.
-The next task is T054 in [`tasks.md`](specs/001-exam-driven-flashcards/tasks.md).
+The home screen carries the whole motivation layer: a ring for the day's target, a streak of
+consecutive days studied, and nothing else. Finishing a session shows what it came to —
+grades recorded, how many were recalled, and how each subject's confident count moved.
+
+What is not there yet: the close-out — the JSON export of cards and history, continuous
+integration on pull requests, and the constitution re-check. The next task is T059 in
+[`tasks.md`](specs/001-exam-driven-flashcards/tasks.md).
 
 ### The auth boundary
 
@@ -211,6 +216,29 @@ reads them rather than re-deriving them, so the two cannot drift apart.
 Two rules there are easy to get backwards, and both come from the spec. A suspended card still
 counts as **not confident** and stays in the subject's total (FR-008); it is left out of the
 **pace** denominator, because a card the learner has set aside is not work the exam demands.
+
+### What the streak and the target count
+
+The streak is consecutive days with at least one **scheduled** review, counted at midnight in
+the learner's own timezone. Drills are excluded — `daily_activity` counts them separately —
+so cramming cannot sustain the habit the number is about. There are no freezes, rest days or
+repairs (FR-041): a missed day ends the run, and the screen says so without reproaching
+anyone, which FR-046 requires. A run that ended yesterday is reported as it stands with
+"today is not counted yet", because the day is not over; that is a statement about the
+calendar, not a grace period.
+
+The daily target is the day's whole review load — what has already been done today, plus what
+is still due, plus the share of each exam's remaining cards that the days left demand. Built
+from the outstanding cards alone it would shrink with every answer, and a goal that retreats
+as it is approached is not one. It is not frozen either: covering a card genuinely lowers what
+the exam still asks for.
+
+The end-of-session summary reads its figures back from `reviews` rather than counting the
+grades the session collected. A grade still in the buffer, or one the server rejected, has not
+happened as far as the deck is concerned, and the screen reports those counts separately. The
+"before" half of the readiness movement is the snapshot the server rendered when the session
+opened: reconstructing each card's confidence from its history would mean re-deriving the
+`card_confidence` view's rule in TypeScript, and the two definitions would drift.
 
 ### The service worker caches almost nothing
 

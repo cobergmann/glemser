@@ -46,6 +46,12 @@ export default async function ReadinessPage() {
               </div>
 
               <StackMeter confident={subject.confident} total={subject.total} />
+              {/* Mastery per chapter is FR-044; the count is here so the list
+                  shows what the subject's own page shows chapter by chapter. */}
+              <p className="text-xs opacity-60" data-testid="chapters-mastered">
+                {subject.chaptersMastered} of {subject.chapters}{' '}
+                {subject.chapters === 1 ? 'chapter' : 'chapters'} mastered
+              </p>
               <ExamCountdown
                 examDate={subject.examDate}
                 daysLeft={subject.daysLeft}

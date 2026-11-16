@@ -169,3 +169,56 @@ describe('chapter readiness', () => {
     expect(chapter.mastered).toBe(false)
   })
 })
+
+describe('chapter mastery in the subject view', () => {
+  it('counts the chapters whose unsuspended cards are all confident', () => {
+    // 'Recursion' is finished; 'Lists' has one card still not confident.
+    const rows = [
+      card('a', { chapterId: 'recursion', chapter: 'Recursion' }),
+      card('b', { chapterId: 'recursion', chapter: 'Recursion' }),
+      card('c', { chapterId: 'lists', chapter: 'Lists' }),
+      card('d', { chapterId: 'lists', chapter: 'Lists' }),
+    ]
+
+    const [subject] = subjectReadiness(rows, options({ confident: new Set(['a', 'b', 'c']) }))
+
+    expect(subject.chapters).toBe(2)
+    expect(subject.chaptersMastered).toBe(1)
+  })
+
+  it('agrees with the chapter view it summarises', () => {
+    const rows = [
+      card('a', { chapterId: 'recursion', chapter: 'Recursion' }),
+      card('b', { chapterId: 'lists', chapter: 'Lists' }),
+      card('c', { chapterId: 'graphs', chapter: 'Graphs' }),
+    ]
+    const opts = options({ confident: new Set(['a', 'c']) })
+
+    const [subject] = subjectReadiness(rows, opts)
+    const mastered = chapterReadiness(rows, opts).filter((chapter) => chapter.mastered)
+
+    expect(subject.chaptersMastered).toBe(mastered.length)
+    expect(subject.chapters).toBe(3)
+  })
+
+  it('does not master a chapter whose only cards are suspended', () => {
+    const rows = [card('a', { chapterId: 'set-aside', chapter: 'Set aside', suspended: true })]
+
+    const [subject] = subjectReadiness(rows, options({ confident: new Set(['a']) }))
+
+    expect(subject.chaptersMastered).toBe(0)
+  })
+})
+
+describe('uncovered cards', () => {
+  it('is the unsuspended cards with no successful scheduled review', () => {
+    const rows = [card('a'), card('b'), card('c', { suspended: true })]
+
+    const [subject] = subjectReadiness(rows, options({ covered: new Set(['a']) }))
+
+    // 'a' is covered, 'b' is not, and the suspended 'c' is not work the exam
+    // demands — which is also what the required pace is divided over.
+    expect(subject.uncovered).toBe(1)
+    expect(subject.requiredPace).toBe(1)
+  })
+})

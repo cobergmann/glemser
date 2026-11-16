@@ -39,6 +39,15 @@ export type SubjectReadiness = {
   total: number
   confident: number
   covered: number
+  /**
+   * Unsuspended cards with no successful scheduled review yet — the work the
+   * exam still demands. Exposed because the daily target is built from it
+   * (FR-042) and there must not be a second count of it elsewhere.
+   */
+  uncovered: number
+  /** Chapters in the subject, and how many are mastered (FR-044). */
+  chapters: number
+  chaptersMastered: number
   requiredPace: number | null
   shortfall: boolean
   /**
@@ -72,6 +81,17 @@ function emptyTally(): Tally {
   return { total: 0, confident: 0, covered: 0, uncovered: 0, live: 0 }
 }
 
+/**
+ * Mastered: every unsuspended card in the chapter is confident (FR-044).
+ *
+ * One definition, used by both groupings below. A chapter of nothing but
+ * suspended cards is not mastered — mastery is a claim about work done, and
+ * no work was done.
+ */
+function isMastered(tally: Tally): boolean {
+  return tally.live > 0 && tally.confident === tally.live
+}
+
 function count(tally: Tally, row: CardRow, options: ComputeOptions): void {
   tally.total += 1
   if (row.suspended) return
@@ -91,18 +111,27 @@ export function subjectReadiness(
   options: ComputeOptions,
 ): SubjectReadiness[] {
   const today = localDay(options.now, options.timeZone)
-  const bySubject = new Map<string, { row: CardRow; tally: Tally }>()
+  const bySubject = new Map<string, { row: CardRow; tally: Tally; chapters: Map<string, Tally> }>()
 
   for (const row of rows) {
     let entry = bySubject.get(row.subjectId)
     if (!entry) {
-      entry = { row, tally: emptyTally() }
+      entry = { row, tally: emptyTally(), chapters: new Map() }
       bySubject.set(row.subjectId, entry)
     }
     count(entry.tally, row, options)
+
+    // The subject view says how many chapters are finished; the chapter view
+    // says which. Both come from this one tally so they cannot disagree.
+    let chapter = entry.chapters.get(row.chapterId)
+    if (!chapter) {
+      chapter = emptyTally()
+      entry.chapters.set(row.chapterId, chapter)
+    }
+    count(chapter, row, options)
   }
 
-  const readiness = [...bySubject.values()].map(({ row, tally }) => {
+  const readiness = [...bySubject.values()].map(({ row, tally, chapters }) => {
     const examined = row.examDate !== null && calendarDaysBetween(today, row.examDate) < 0
 
     // An exam that has passed imposes no pace: there is nothing left to be
@@ -122,6 +151,9 @@ export function subjectReadiness(
       total: tally.total,
       confident: tally.confident,
       covered: tally.covered,
+      uncovered: tally.uncovered,
+      chapters: chapters.size,
+      chaptersMastered: [...chapters.values()].filter(isMastered).length,
       requiredPace: pace.requiredPace,
       shortfall: pace.shortfall,
       examined,
@@ -166,9 +198,7 @@ export function chapterReadiness(
       total: tally.total,
       confident: tally.confident,
       covered: tally.covered,
-      // A chapter of nothing but suspended cards is not mastered. Mastery is
-      // a claim about work done, and no work was done.
-      mastered: tally.live > 0 && tally.confident === tally.live,
+      mastered: isMastered(tally),
     }))
     .sort((left, right) => left.chapter.localeCompare(right.chapter))
 }

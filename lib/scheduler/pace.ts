@@ -56,16 +56,21 @@ export function subjectPace(
 }
 
 /**
- * Today's target: everything already due, plus the share of still-unseen cards
- * each upcoming exam needs if it is to be covered in time.
+ * Today's target: the day's scheduled work, plus the share of still-unseen
+ * cards each upcoming exam needs if it is to be covered in time.
+ *
+ * `scheduledToday` is the whole day's review load — what has been done today
+ * as well as what is still outstanding — not merely what is left. A target
+ * computed from the outstanding cards alone would shrink with every card
+ * answered, and a goal that retreats as it is approached is no goal at all.
  */
 export function dailyTarget(
-  dueToday: number,
+  scheduledToday: number,
   subjects: readonly SubjectPaceInput[],
   options: PaceOptions,
 ): number {
   return subjects.reduce(
     (total, subject) => total + (subjectPace(subject, options).requiredPace ?? 0),
-    dueToday,
+    scheduledToday,
   )
 }
