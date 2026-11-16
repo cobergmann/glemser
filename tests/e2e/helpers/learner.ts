@@ -407,6 +407,28 @@ export async function reviewCount(learnerId: string): Promise<number> {
   return Number(rows[0].count)
 }
 
+/**
+ * Scheduled reviews on past days, which is what a streak is made of.
+ *
+ * Written straight to `reviews` because the streak is derived from history
+ * and there is no other way to have studied last Tuesday. Noon UTC is inside
+ * the same London day all year, so the fixture's days are the days
+ * `daily_activity` groups them into.
+ */
+export async function recordScheduledReviews(
+  learnerId: string,
+  cardId: string,
+  days: readonly string[],
+): Promise<void> {
+  for (const day of days) {
+    await db().query(
+      `insert into reviews (learner_id, card_id, client_review_id, grade, mode, reviewed_at)
+       values ($1, $2, gen_random_uuid(), 3, 'scheduled', $3)`,
+      [learnerId, cardId, `${day}T12:00:00Z`],
+    )
+  }
+}
+
 export type ReviewRecord = { grade: number; mode: string; scheduledDays: number | null }
 
 /** The learner's review history for one card, oldest first. */

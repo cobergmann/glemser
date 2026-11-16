@@ -107,6 +107,18 @@ export function daysUntilLocalDay(now: Date, day: string, timeZone: string): num
 }
 
 /**
+ * The local calendar date `delta` days from `day`, as `YYYY-MM-DD`.
+ *
+ * Calendar arithmetic, done on the date parts in UTC so that a clock change
+ * inside the span cannot add or drop a day. Walking a streak backwards needs
+ * exactly this and nothing about instants.
+ */
+export function addCalendarDays(day: string, delta: number): string {
+  const [year, month, date] = day.split('-').map(Number)
+  return new Date(Date.UTC(year, month - 1, date + delta)).toISOString().slice(0, 10)
+}
+
+/**
  * Whole calendar days between two local dates, independent of the time of day
  * and immune to daylight saving. This is the planning figure the readiness view
  * reports, which is why it differs from `daysUntilLocalDay`.

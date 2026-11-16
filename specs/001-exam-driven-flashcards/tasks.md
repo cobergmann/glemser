@@ -243,14 +243,32 @@ and FSRS state is unchanged while the drill appears in history.
 **Independent Test**: study on consecutive days and watch the streak rise; skip a day and watch
 it return to zero.
 
-- [ ] T054 [US6] Extend `lib/actions/getEntryState.ts` with streak and daily target from
-      `daily_activity`
-- [ ] T055 [P] [US6] `components/TargetRing.tsx` and `components/StreakBadge.tsx`
-- [ ] T056 [US6] `lib/actions/getSessionSummary.ts` and the end-of-session screen — reviewed,
-      accuracy, readiness movement
-- [ ] T057 [P] [US6] Chapter mastery marker in the readiness views (FR-044)
-- [ ] T058 [US6] `tests/e2e/streak.spec.ts` — increments across consecutive days, resets to
-      zero after a missed day, and shows no guilt message when it does
+- [x] T054 [US6] Extend `lib/actions/getEntryState.ts` with streak and daily target from
+      `daily_activity`. The streak walk is `lib/activity/streak.ts`, unit-tested apart from
+      the query: a run ending yesterday is reported as it stands with `countsToday` false,
+      because the day is still in progress — not a freeze, which FR-041 forbids. The target
+      is `dailyTarget` over `getReadiness`, so the cards-a-day on the home screen is the same
+      arithmetic over the same uncovered cards as the readiness screen, and it is computed
+      from the whole day's load (done plus outstanding) rather than only what is left, which
+      would make it retreat with every answer
+- [x] T055 [P] [US6] `components/TargetRing.tsx` and `components/StreakBadge.tsx`
+- [x] T056 [US6] `lib/actions/getSessionSummary.ts` and the end-of-session screen — reviewed,
+      accuracy, readiness movement. Reviewed and accuracy are read back from `reviews` rather
+      than counted on the device, so a grade still buffered or rejected is absent from the
+      summary instead of inflating it; the screen reports those counts separately. The
+      contract's `getSessionSummary(clientSessionId)` assumed a stored session id: the action
+      takes the session's client review ids and the readiness snapshot the server rendered
+      when the session opened. Reconstructing each card's confidence as it stood before the
+      session would mean re-deriving the `card_confidence` view's rule in TypeScript, which
+      is the one thing lib/readiness refuses to do
+- [x] T057 [P] [US6] Chapter mastery marker in the readiness views (FR-044). The per-chapter
+      marker is on the subject page; the subject list now says how many of a subject's
+      chapters are mastered, from the same tally and one shared `isMastered`
+- [x] T058 [US6] `tests/e2e/streak.spec.ts` — increments across consecutive days, resets to
+      zero after a missed day, and shows no guilt message when it does. The earlier days are
+      written to `reviews`, the history the figure derives from, and today's review is given
+      through the interface. It also covers the target ring and the summary, including a
+      drill's summary, which claim no movement they cannot account for
 
 ---
 

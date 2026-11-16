@@ -1,13 +1,16 @@
 import Link from 'next/link'
 import { requireLearner } from '@/lib/auth/session'
 import { getEntryState } from '@/lib/actions/getEntryState'
+import { TargetRing } from '@/components/TargetRing'
+import { StreakBadge } from '@/components/StreakBadge'
 
 export default async function Home() {
   // The auth boundary. Every page that reads learner data calls this, rather
   // than relying on the layout or on proxy.ts.
   await requireLearner()
 
-  const { dueCount, nextExam } = await getEntryState()
+  const { dueCount, dailyTarget, reviewedToday, streakDays, streakCountsToday, nextExam } =
+    await getEntryState()
   const clear = dueCount === 0
 
   return (
@@ -52,6 +55,13 @@ export default async function Home() {
           </Link>
         </div>
       )}
+
+      {/* The whole of the motivation layer: what today asks for, and how many
+          days in a row have been studied. FR-046 rules out everything else. */}
+      <section aria-label="Today" className="flex flex-col gap-4">
+        <TargetRing reviewed={reviewedToday} target={dailyTarget} />
+        <StreakBadge days={streakDays} countsToday={streakCountsToday} />
+      </section>
 
       <div className="flex flex-col gap-2">
         <Link href="/readiness" className="text-sm underline underline-offset-4 opacity-70">

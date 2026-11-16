@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { requireLearner } from '@/lib/auth/session'
 import { getSessionQueue } from '@/lib/actions/getSessionQueue'
+import { getReadiness } from '@/lib/actions/getReadiness'
 import { StudySession } from './session'
 
 export const metadata: Metadata = { title: 'Study · Glemser' }
@@ -10,7 +11,14 @@ export default async function StudyPage() {
   // The auth boundary sits next to the data, not in a layout.
   await requireLearner()
 
-  const queue = await getSessionQueue({ mode: 'scheduled' })
+  // Readiness as it stands before the first card is shown. The summary at the
+  // end compares against this, so the movement it reports is this session's
+  // and the "before" figure is one the server measured rather than one
+  // reconstructed afterwards (FR-043).
+  const [queue, readiness] = await Promise.all([
+    getSessionQueue({ mode: 'scheduled' }),
+    getReadiness(),
+  ])
 
   if (queue.length === 0) {
     return (
@@ -24,5 +32,11 @@ export default async function StudyPage() {
     )
   }
 
-  return <StudySession initialQueue={queue} />
+  const baseline = readiness.map((subject) => ({
+    subjectId: subject.subjectId,
+    subject: subject.subject,
+    confident: subject.confident,
+  }))
+
+  return <StudySession initialQueue={queue} baseline={baseline} />
 }

@@ -68,4 +68,13 @@ describe('dailyTarget', () => {
   it('is zero on a day with nothing due and nothing left to cover', () => {
     expect(dailyTarget(0, [], opts)).toBe(0)
   })
+
+  it('holds still as the day is worked through', () => {
+    const subjects = [{ subjectId: 'prog', examDate: '2026-12-14', uncovered: 53 }]
+
+    // Ten cards outstanding at the start of the day, then four of them done
+    // and six left: the same day's work either way, and the same target.
+    // Passing only the outstanding cards is what would make it retreat.
+    expect(dailyTarget(10, subjects, opts)).toBe(dailyTarget(4 + 6, subjects, opts))
+  })
 })

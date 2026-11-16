@@ -40,12 +40,17 @@ Backs the entry screen (FR-028) and the motivation layer (FR-040, FR-042).
 ```ts
 type EntryState = {
   dueCount: number
-  dailyTarget: number
-  reviewedToday: number
+  dailyTarget: number // the day's whole load: reviewed today, still due, and each exam's share
+  reviewedToday: number // scheduled reviews only; a drill is not progress towards the target
   streakDays: number
+  streakCountsToday: boolean // false until a scheduled review lands today
   nextExam: { subject: string; examDate: string; daysLeft: number } | null
 }
 ```
+
+`streakCountsToday` was added at T054. A run that ended yesterday is real, and the day is not
+over, so the figure is reported with a statement of whether today is in it — rather than
+either claiming today or resetting before the day has finished.
 
 ### `getSessionQueue(input): Promise<QueuedCard[]>`
 
@@ -83,6 +88,10 @@ type SubjectReadiness = {
 }
 ```
 
+`SubjectReadiness` also carries `uncovered` — the unsuspended cards with no successful
+scheduled review, which the daily target is built from — and `chapters` / `chaptersMastered`
+(FR-044).
+
 ### `getChapterReadiness(subjectId): Promise<ChapterReadiness[]>`
 
 Same shape per chapter, plus `mastered: boolean` (FR-044).
@@ -91,17 +100,35 @@ Same shape per chapter, plus `mastered: boolean` (FR-044).
 
 Seven entries, review volume per upcoming day (FR-027).
 
-### `getSessionSummary(clientSessionId): Promise<SessionSummary>`
+### `getSessionSummary(request): Promise<SessionSummary>`
 
 ```ts
+type SessionSummaryInput = {
+  mode: SessionMode
+  clientReviewIds: string[] // the grades this session gave
+  before?: { subjectId: string; subject: string; confident: number }[]
+}
+
 type SessionSummary = {
   mode: SessionMode
-  reviewed: number
-  accuracy: number // share graded Good or Easy
+  reviewed: number // grades of this session that are stored
+  accuracy: number | null // share graded Good or Easy; null when nothing is stored
   subjectsTouched: string[]
   readinessDelta: { subject: string; confidentBefore: number; confidentAfter: number }[]
 }
 ```
+
+Revised at T056. This was `getSessionSummary(clientSessionId)`, which assumed a session id
+stored against each review; adding one would have meant a column on the append-only history
+and a wider `GradeEvent` on the hot path, for a screen shown once at the end.
+
+`reviewed` and `accuracy` are read back from `reviews` by client review id, so a grade still
+buffered or rejected is absent from the summary rather than counted in it — the session screen
+reports those separately. `before` is the readiness the server rendered when the session
+opened, carried through the page; the alternative, reconstructing each card's confidence from
+its last review before the session, would re-derive the `card_confidence` view's rule in
+TypeScript and the two definitions would drift. `readinessDelta` is empty for a drill, which
+changes no schedule and so can claim no movement (FR-030).
 
 ## Writing
 

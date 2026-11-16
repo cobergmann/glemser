@@ -187,7 +187,7 @@ points system anywhere in the structure above.
 | FR-018                  | `GradeResult.repeatInSession`                                                                   |
 | FR-019                  | No cap anywhere; R11                                                                            |
 | FR-021, FR-022          | `setExamDate`, `SubjectReadiness`; `subjects.exam_date`                                         |
-| FR-023, FR-024, FR-044  | `card_confidence` view, `getChapterReadiness`, `components/StackMeter.tsx`                      |
+| FR-023, FR-024, FR-044  | `card_confidence`, `getChapterReadiness`, `StackMeter`, mastery in both readiness views         |
 | FR-025, FR-026          | `lib/scheduler/pace.ts`; required-pace formula and `PRACTICAL_DAILY_CEILING`                    |
 | FR-027                  | `getForecast`                                                                                   |
 | FR-028                  | `app/page.tsx` entry screen                                                                     |
@@ -198,8 +198,8 @@ points system anywhere in the structure above.
 | FR-037                  | Web app manifest and hand-written shell service worker; R7                                      |
 | FR-038                  | `GET /api/export`                                                                               |
 | FR-039                  | `learner_settings.timezone`, `lib/day.ts`, `daily_activity` view; R12                           |
-| FR-040, FR-042          | `daily_activity` view, `getEntryState`, `TargetRing`, `StreakBadge`                             |
-| FR-043                  | `getSessionSummary`                                                                             |
+| FR-040, FR-042          | `daily_activity`, `lib/activity/streak.ts`, `getEntryState`, `TargetRing`, `StreakBadge`        |
+| FR-043                  | `getSessionSummary`, `lib/activity/summary.ts`, the end-of-session screen                       |
 
 ## Complexity Tracking
 

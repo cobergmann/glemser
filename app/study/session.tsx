@@ -15,16 +15,19 @@
  * otherwise, never before.
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, useTransition } from 'react'
 import Link from 'next/link'
 import { CardFace } from '@/components/CardFace'
 import { GradeBar } from '@/components/GradeBar'
 import type { QueuedCard } from '@/lib/actions/getSessionQueue'
+import { getSessionSummary, type SessionSummary } from '@/lib/actions/getSessionSummary'
+import type { SubjectConfidence } from '@/lib/activity/summary'
 import type { SessionMode } from '@/lib/review/submit'
 import {
   addGrade,
   emptyBuffer,
   flushOrder,
+  isSettled,
   settle,
   type BufferState,
   type FlushResponse,
@@ -41,14 +44,29 @@ type Props = {
    * and the mode rides on each event so the server decides what it means.
    */
   mode?: SessionMode
+  /**
+   * Readiness as the server rendered it when this session opened — the
+   * "before" half of FR-043's movement. Omitted for a drill, which cannot
+   * move readiness at all.
+   */
+  baseline?: SubjectConfidence[]
 }
 
-export function StudySession({ initialQueue, mode = 'scheduled' }: Props) {
+export function StudySession({ initialQueue, mode = 'scheduled', baseline = [] }: Props) {
   const [queue, setQueue] = useState(initialQueue)
   const [index, setIndex] = useState(0)
   const [revealed, setRevealed] = useState(false)
   const [buffer, setBuffer] = useState<BufferState>(emptyBuffer)
-  const [reviewed, setReviewed] = useState(0)
+  /**
+   * The ids of the grades given, in order. The end-of-session summary is
+   * built by asking the server which of these it actually stored, rather than
+   * from a count kept here (FR-043).
+   */
+  const [graded, setGraded] = useState<string[]>([])
+  const [summary, setSummary] = useState<SessionSummary | null>(null)
+  const [summaryFailed, setSummaryFailed] = useState(false)
+  const summaryRequested = useRef(false)
+  const [, startSummary] = useTransition()
 
   // Handlers bound to window read this rather than closing over `buffer`,
   // which would freeze at the value from the render that registered them.
@@ -154,6 +172,29 @@ export function StudySession({ initialQueue, mode = 'scheduled' }: Props) {
     }
   }, [])
 
+  // The summary is asked for once the queue is empty *and* the buffer has
+  // settled, so it counts the whole session rather than the part that had
+  // reached the server when the last card was graded. A rejected grade leaves
+  // nothing pending, so a session with one does not wait for ever — it is
+  // reported by the indicator and absent from the summary, which is the
+  // honest pair of statements.
+  const finished = card === undefined
+  useEffect(() => {
+    if (!finished || summaryRequested.current) return
+    if (graded.length === 0 || !isSettled(buffer)) return
+
+    summaryRequested.current = true
+    startSummary(async () => {
+      try {
+        setSummary(await getSessionSummary({ mode, clientReviewIds: graded, before: baseline }))
+      } catch {
+        // The grades are saved either way; only the summary is missing, and
+        // saying so is better than showing figures that might be wrong.
+        setSummaryFailed(true)
+      }
+    })
+  }, [finished, buffer, graded, mode, baseline, startSummary])
+
   const grade = useCallback(
     (value: Grade) => {
       if (!card) return
@@ -175,7 +216,7 @@ export function StudySession({ initialQueue, mode = 'scheduled' }: Props) {
         setQueue((current) => [...current, card])
       }
 
-      setReviewed((count) => count + 1)
+      setGraded((current) => [...current, event.clientReviewId])
       setIndex((current) => current + 1)
       setRevealed(false)
     },
@@ -204,8 +245,10 @@ export function StudySession({ initialQueue, mode = 'scheduled' }: Props) {
   const drilling = mode === 'drill'
 
   if (!card) {
+    const reviewed = graded.length
+
     return (
-      <main className="mx-auto flex min-h-dvh max-w-xl flex-col justify-center gap-4 px-4">
+      <main className="mx-auto flex min-h-dvh max-w-xl flex-col justify-center gap-5 px-4 py-10">
         <h1 className="text-2xl font-semibold tracking-tight">
           {drilling ? 'Drill complete' : 'Session complete'}
         </h1>
@@ -216,6 +259,7 @@ export function StudySession({ initialQueue, mode = 'scheduled' }: Props) {
             : '. Nothing else is due today.'}
         </p>
         {indicator}
+        {reviewed > 0 && <Summary summary={summary} failed={summaryFailed} unsaved={unsaved > 0} />}
         <Link href="/" className="text-sm underline underline-offset-4">
           Back to the start
         </Link>
@@ -253,5 +297,84 @@ export function StudySession({ initialQueue, mode = 'scheduled' }: Props) {
 
       {revealed && <GradeBar onGrade={grade} />}
     </main>
+  )
+}
+
+/**
+ * What the session came to (FR-043).
+ *
+ * Every figure here is one the server confirmed it had stored. Until it has,
+ * the panel says it is waiting rather than showing a provisional number that
+ * would then change under the learner.
+ */
+function Summary({
+  summary,
+  failed,
+  unsaved,
+}: {
+  summary: SessionSummary | null
+  failed: boolean
+  unsaved: boolean
+}) {
+  if (failed) {
+    return (
+      <p className="text-sm opacity-70" data-testid="summary-error">
+        The summary could not be loaded. Your grades are saved; reload to see where the cards stand.
+      </p>
+    )
+  }
+
+  if (!summary) {
+    return (
+      <p className="text-sm opacity-70" aria-live="polite" data-testid="summary-pending">
+        {unsaved ? 'Saving the last grades, then the summary…' : 'Working out the summary…'}
+      </p>
+    )
+  }
+
+  const { reviewed, accuracy, subjectsTouched, readinessDelta } = summary
+
+  return (
+    <section aria-label="Summary" className="flex flex-col gap-3" data-testid="summary">
+      <p className="text-sm" data-testid="summary-recorded">
+        {reviewed === 1 ? '1 grade recorded' : `${reviewed} grades recorded`}
+        {accuracy !== null && (
+          <>
+            {' · '}
+            <span data-testid="summary-accuracy">{Math.round(accuracy * 100)}% recalled</span>
+          </>
+        )}
+      </p>
+
+      {/* "Recalled" is Good or Easy. Hard counts as a miss, because the card
+          was not recalled cleanly and FSRS has shortened its interval. */}
+      <p className="text-xs opacity-60">Recalled means graded Good or Easy.</p>
+
+      {readinessDelta.length > 0 && (
+        <ul className="flex flex-col gap-1" data-testid="readiness-movement">
+          {readinessDelta.map((movement) => (
+            <li key={movement.subject} className="text-sm">
+              {movement.subject}:{' '}
+              {movement.confidentAfter === movement.confidentBefore ? (
+                <span>
+                  still {movement.confidentBefore} confident — nothing crossed the line this session
+                </span>
+              ) : (
+                <span>
+                  {movement.confidentBefore} → {movement.confidentAfter} confident
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {summary.mode === 'drill' && subjectsTouched.length > 0 && (
+        <p className="text-sm opacity-70" data-testid="summary-drill-subjects">
+          Drilled {subjectsTouched.join(', ')}. A drill moves no schedule, so readiness is
+          unchanged.
+        </p>
+      )}
+    </section>
   )
 }
