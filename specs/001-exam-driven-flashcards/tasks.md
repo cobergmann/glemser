@@ -274,17 +274,40 @@ it return to zero.
 
 ## Phase 9: Close-out
 
-- [ ] T059 `README.md` built from [quickstart.md](./quickstart.md): prerequisites, the three
+- [x] T059 `README.md` built from [quickstart.md](./quickstart.md): prerequisites, the three
       environment variables, Google OAuth setup, migrations, scripts, tests, deployment, and
       the stated limitation that there is no offline study. **Required by the constitution's
-      workflow rules — not optional, and not deferrable to a later pull request.**
-- [ ] T060 `app/api/export/route.ts` — cards plus full review history as a JSON download, with
-      the CSV columns intact (FR-038)
-- [ ] T061 CI on pull requests: lint, `pnpm test`, the RLS check from T012, and Playwright
-- [ ] T062 Constitution re-check against the built application, and an audit of the
-      requirement traceability table in plan.md against what shipped
+      workflow rules — not optional, and not deferrable to a later pull request.** The README
+      had grown with each phase and already carried the prerequisites, migrations, scripts
+      and tests; this task added what was still only a pointer to quickstart.md — the three
+      environment variables in full, the Google OAuth steps and the deployment section — and
+      removed the line that promised them
+- [x] T060 `app/api/export/route.ts` — cards plus full review history as a JSON download, with
+      the CSV columns intact (FR-038). The shaping is `lib/export/shape.ts`, so the format is
+      asserted against worked examples instead of against a running server: each card opens
+      with the five CSV columns under the import's own names, and the unit test feeds the
+      result back through `parseCardCsv`. Every read is paged, because a truncated history
+      looks exactly like a complete one. Linked from `/settings` — a route with no link to it
+      would satisfy FR-038 only for whoever knew the URL. Writing the test for a signed-out
+      request found that `proxy.ts` redirected `/api/*` as well as pages, so the download
+      would have saved the sign-in screen with a 200 on it; route handlers now answer for
+      themselves, which is also what `/api/grades` needed
+- [x] T061 CI on pull requests: lint, `pnpm test`, the RLS check from T012, and Playwright.
+      `.github/workflows/ci.yml`, in two jobs — the no-Docker gates, and the local Supabase
+      stack with `pnpm test:db` and `pnpm test:e2e`. Every step is one of the project's own
+      commands rather than a check rewritten in YAML, so CI and a local run cannot drift.
+      `pnpm build` is left out: Vercel builds every pull request already
+- [x] T062 Constitution re-check against the built application, and an audit of the
+      requirement traceability table in plan.md against what shipped. Both are recorded in
+      plan.md. The audit counted the requirements rather than trusting the table: 46 in the
+      spec with no gaps, 42 in the table, and the four prohibitions named above it. Every
+      name the table gives resolves to something in the repository
 - [ ] T063 Set the May 2027 exam dates for COMP0070 and COMP0178 once published, closing the
-      spec's open clarification
+      spec's open clarification. **Still open, and not closeable by this project**: UCL has
+      not published the May 2027 timetable. Inventing a plausible date would put a false
+      clamp on every card in two subjects, which is precisely what the fifth principle
+      forbids. The spec's `[NEEDS CLARIFICATION]` marker therefore stays, and `/settings`
+      sets both dates in a minute once they exist — no code change is waiting on it
 
 ---
 

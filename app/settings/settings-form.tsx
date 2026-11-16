@@ -24,11 +24,40 @@ export function SettingsForm({ settings }: { settings: Settings }) {
       <ExamDates subjects={settings.subjects} />
       <TimeZone current={settings.timeZone} zones={settings.timeZones} />
       <SetAside cards={settings.cards} />
+      <YourData />
 
       <Link href="/" className="text-sm underline underline-offset-4">
         Back to the start
       </Link>
     </div>
+  )
+}
+
+/**
+ * The export (FR-038). A plain anchor, not a `Link`: this is a file to save,
+ * and a client-side navigation to it would do nothing useful.
+ *
+ * It lives on the settings screen because that is where the learner already
+ * goes to deal with the deck rather than to study it. A route with no link to
+ * it would satisfy the requirement only for whoever knew the URL.
+ */
+function YourData() {
+  return (
+    <section aria-label="Your data" className="flex flex-col gap-3" data-testid="your-data">
+      <h2 className="text-sm font-medium">Your data</h2>
+      <p className="text-sm opacity-70">
+        Every card and every review ever recorded, as one JSON file. The cards keep the five columns
+        the weekly CSV uses, so they can be imported again anywhere.
+      </p>
+      <a
+        href="/api/export"
+        download
+        className="self-start rounded border border-black/20 px-3 py-2 text-sm underline-offset-4 hover:underline dark:border-white/30"
+        data-testid="export-link"
+      >
+        Download my cards and history
+      </a>
+    </section>
   )
 }
 

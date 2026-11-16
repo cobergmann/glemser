@@ -69,6 +69,22 @@ _GATE: passed before Phase 0 research; re-checked after Phase 1 design._
 No principle is violated. One deliberate deviation from the constitution's "online-first"
 posture is recorded under Complexity Tracking.
 
+### Re-check after the build (T062)
+
+_Re-checked on 2026-11-16 against the built application rather than against this plan._
+
+| Principle                            | What the built application does                                                                                                                                                                                                                                                                                                       | Status |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| I. Exam Outcomes First               | The clamp is `maximumInterval` on a per-subject `ts-fsrs` instance in `lib/scheduler/scheduler.ts`, nowhere else; `tests/unit/clamp.test.ts` asserts no interval lands past the exam. Queue order is exam proximity (`lib/scheduler/queue.ts`). Required pace is on the entry screen and `/readiness`, in cards a day.                | PASS   |
+| II. A Physical Stack, Not a Database | `/` offers one tap to study. Counts are drawn: `StackMeter`, the forecast bars, `TargetRing`. The session summary states its counts in prose with a percentage recalled — a proportion, as the principle asks, rather than a grid of numbers. Both Playwright projects run, one of them at a phone viewport.                          | PASS   |
+| III. Evidence-Based Scheduling       | `ts-fsrs` 6 at FSRS-7 defaults, with no scheduling arithmetic of our own anywhere. Grades are `Again / Hard / Good / Easy` in `components/GradeBar.tsx`, mapped straight onto the library's own ratings. A drill writes a review and nothing else, which `tests/unit/drill.test.ts` and `tests/e2e/drill.spec.ts` both check.         | PASS   |
+| IV. Simplicity and YAGNI             | One app, one database, no ORM, no state library, no component library. Every dependency in `package.json` is named in research.md or tasks.md, `react-markdown` included (FR-009). No hosted service beyond Supabase and Vercel. Nothing shipped that the traceability table below does not account for.                              | PASS   |
+| V. Honest Feedback, No Dark Patterns | Confident and covered are SQL views and are read, never re-derived in TypeScript. A pace that cannot be met is printed as such. Motivation is the four permitted surfaces and no more; `tests/e2e/streak.spec.ts` asserts a broken streak carries no reproach. The export reports what it contains rather than what it meant to hold. | PASS   |
+| VI. Data In, Data Out                | CSV is the only way in, idempotent on `cards.external_id`. `GET /api/export` takes everything back out — cards under the CSV's own column names, plus every review. History is append-only and has survived seven migrations without a reset.                                                                                         | PASS   |
+| Workflow: docs in same PR            | The README has tracked each phase as it landed. This phase rewrote its current state and added the environment variables, Google sign-in, deployment, CI and export sections, replacing the line that promised them.                                                                                                                  | PASS   |
+| Workflow: RLS everywhere             | Every table carries `learner_id` and a policy committed in the same migration. `tests/db/rls.test.ts` asserts that no table in `public` is without RLS, that every view is `security_invoker`, and that two learners cannot see each other's rows. The application has no service-role key.                                           | PASS   |
+| Workflow: scheduler tests first      | The clamp, queue ordering and import idempotence were tested before they were implemented (T017–T022), and those are still the tests that run.                                                                                                                                                                                        | PASS   |
+
 ## Project Structure
 
 ### Documentation (this feature)
@@ -200,6 +216,23 @@ points system anywhere in the structure above.
 | FR-039                  | `learner_settings.timezone`, `lib/day.ts`, `daily_activity` view; R12                           |
 | FR-040, FR-042          | `daily_activity`, `lib/activity/streak.ts`, `getEntryState`, `TargetRing`, `StreakBadge`        |
 | FR-043                  | `getSessionSummary`, `lib/activity/summary.ts`, the end-of-session screen                       |
+
+### Audit after the build (T062)
+
+Checked on 2026-11-16, counting requirements rather than trusting the table: the spec states
+46 functional requirements, FR-001 to FR-046 with no gaps. Forty-two of them appear in the
+table above; the four that do not are the prohibitions named in the paragraph before it, and
+each is still satisfied by an absence rather than by code — no authoring screen, no
+streak-recovery path, no notification handler in `public/sw.js`, no points or leaderboard
+anywhere. Every file, action, view and column the table names exists in the repository under
+that name.
+
+Two rows were written as promises and are now facts: FR-038's `GET /api/export` is built, and
+FR-037's manifest and service worker ship. Nothing in the table was found to describe
+something that was not built, and nothing shipped that the table does not account for.
+
+What the audit does not claim: that the hosted deployment has been exercised by a signed-in
+learner. It has not, and the README says so.
 
 ## Complexity Tracking
 
