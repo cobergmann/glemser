@@ -19,7 +19,8 @@
     "test:watch": "vitest --dir tests/unit",
     "test:db": "vitest run --dir tests/db",
     "test:e2e": "playwright test",
-    "seed": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-alias.mjs scripts/seed.mts"
+    "seed": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-alias.mjs scripts/seed.mts",
+    "clean": "rm -rf .next tsconfig.tsbuildinfo playwright-report test-results"
   },
   "dependencies": {
     "@supabase/ssr": "0.12.7",
