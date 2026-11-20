@@ -165,11 +165,34 @@ in `public` is left without RLS.
 | `pnpm test:db`      | Database tests (Vitest, `tests/db`) — needs the local stack; see below    |
 | `pnpm test:e2e`     | End-to-end tests (Playwright, desktop and mobile) — needs the local stack |
 | `pnpm seed`         | Import a CSV into the local database for development                      |
+| `pnpm clean`        | Delete build output and test artefacts (all regenerable)                  |
 
 `pnpm test:e2e` needs browsers once:
 
 ```bash
 pnpm exec playwright install chromium
+```
+
+### Disk usage
+
+A checkout that has been developed in looks alarmingly large — `du -sh` will happily report
+over a gigabyte — but most of that is not what it appears to be. Two things are worth knowing
+before you go hunting for space.
+
+`.next` is the only large directory that genuinely occupies the space attributed to it. A dev
+server and a production build keep separate trees under it, and most of the bulk is Turbopack
+cache, so it reaches 400 MB or more without anything being wrong. It is gitignored and fully
+regenerable; `pnpm clean` deletes it, at the cost of a slower next build.
+
+`node_modules` is the opposite case. pnpm hardlinks every file from the global store in
+`~/Library/pnpm/store`, so the 600-odd megabytes `du` bills to the repo are blocks that exist
+once on the volume and are shared with every other pnpm project. Deleting `node_modules`
+reclaims almost no real disk — it only stops the double-counting. To actually free space held
+by packages no project references any more, reinstall and then prune the store:
+
+```bash
+pnpm install --frozen-lockfile
+pnpm store prune
 ```
 
 ### Seeding local data
