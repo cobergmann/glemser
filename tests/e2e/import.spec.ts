@@ -118,6 +118,40 @@ test('scenario 4: a malformed header rejects the whole file', async ({ page, con
   expect(await cardCount(learner.id)).toBe(0)
 })
 
+test('a file with no id column is imported, and importing it twice adds nothing', async ({
+  page,
+  context,
+}) => {
+  const learner = await signedInLearner(context, [])
+
+  // No ids anywhere in the file: the application supplies them.
+  const body = [
+    'subject,chapter,question,answer',
+    'Programming,Recursion,What is a base case?,"The case that returns without recursing, ending the chain."',
+    'Programming,Recursion,What is tail recursion?,A call in tail position that needs no frame of its own.',
+    'Databases,Normalisation,What is 3NF?,"No transitive dependencies, so no non-key attribute depends on another."',
+  ].join('\n')
+
+  await page.goto('/import')
+  await upload(page, 'flashcards.csv', body)
+
+  await expect(page.getByTestId('added')).toHaveText('3 cards added')
+  await expect(page.getByTestId('rejected')).toHaveText('0 rows rejected')
+  // The learner is told the ids were derived, and what that costs them.
+  await expect(page.getByTestId('derived-ids')).toContainText('3 cards had no id')
+  expect(await cardCount(learner.id)).toBe(3)
+  expect(await cardStateCount(learner.id)).toBe(3)
+
+  // The guarantee the derivation exists for: a second import is a no-op, even
+  // though the file never said which card was which (FR-003, SC-006).
+  await page.goto('/import')
+  await upload(page, 'flashcards.csv', body)
+
+  await expect(page.getByTestId('added')).toHaveText('0 cards added')
+  await expect(page.getByTestId('skipped')).toHaveText('3 cards were already in the deck')
+  expect(await cardCount(learner.id)).toBe(3)
+})
+
 test('scenario 5: a new subject prompts for its exam date (FR-021)', async ({ page, context }) => {
   const learner = await signedInLearner(context, [])
 

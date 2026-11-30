@@ -88,6 +88,21 @@ function Report({ report }: ReportProps) {
         </li>
       </ul>
 
+      {/* The file brought no ids, so the application derived them from each
+          card's text. Said out loud rather than assumed: it changes what a
+          later import of an edited file will do, and the learner is the only
+          one who can decide whether that matters. */}
+      {report.derivedIds > 0 && (
+        <p data-testid="derived-ids" className="text-sm opacity-70">
+          {report.derivedIds === 1
+            ? 'One card had no id, so one was derived from its text. '
+            : `${report.derivedIds} cards had no id, so ids were derived from their text. `}
+          Re-importing this file changes nothing, but editing a card&rsquo;s wording in it will
+          import that card again as a new one. Add an <code>id</code> column to keep edits attached
+          to the same card.
+        </p>
+      )}
+
       {report.rejected.length > 0 && (
         <div className="flex flex-col gap-2">
           <h2 className="text-xs font-medium uppercase tracking-wide opacity-50">Rejected rows</h2>

@@ -81,6 +81,15 @@ const CSV = [
   '4,Physics,Optics,State the law of refraction,n1 sin t1 = n2 sin t2',
 ].join('\n')
 
+/** The same four cards, in a file that leaves its ids to the application. */
+const CSV_WITHOUT_IDS = [
+  'subject,chapter,question,answer',
+  'Maths,Algebra,What is 2+2?,4',
+  'Maths,Algebra,What is 3+3?,6',
+  'Maths,Calculus,What is the derivative of x^2?,2x',
+  'Physics,Optics,State the law of refraction,n1 sin t1 = n2 sin t2',
+].join('\n')
+
 const NOW = new Date('2026-11-14T09:00:00Z')
 
 describe('runImport', () => {
@@ -99,6 +108,50 @@ describe('runImport', () => {
     expect(result.report.skipped).toBe(0)
     expect(store.subjects.size).toBe(2)
     expect(store.chapters.size).toBe(3)
+  })
+
+  it('imports a file with no id column, and says how many ids it derived', async () => {
+    const result = await runImport({
+      store,
+      csv: CSV_WITHOUT_IDS,
+      filename: 'flashcards.csv',
+      now: NOW,
+    })
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.report.added).toBe(4)
+    expect(result.report.rejected).toEqual([])
+    expect(result.report.derivedIds).toBe(4)
+    expect(store.subjects.size).toBe(2)
+    expect(store.chapters.size).toBe(3)
+    // Every card still got a scheduling state, or it could never be graded.
+    expect([...store.cards.values()].every((row) => row.fsrsCard && row.due)).toBe(true)
+    // The derived ids are the reserved high range, not 1..4.
+    expect([...store.cards.keys()].every((id) => id > 1_000_000_000_000)).toBe(true)
+  })
+
+  it('is a no-op the second time an id-less file is imported', async () => {
+    await runImport({ store, csv: CSV_WITHOUT_IDS, filename: 'flashcards.csv', now: NOW })
+    const again = await runImport({
+      store,
+      csv: CSV_WITHOUT_IDS,
+      filename: 'flashcards.csv',
+      now: NOW,
+    })
+
+    expect(again.ok).toBe(true)
+    if (!again.ok) return
+    expect(again.report.added).toBe(0)
+    expect(again.report.skipped).toBe(4)
+    expect(again.report.derivedIds).toBe(0)
+    expect(store.cards.size).toBe(4)
+  })
+
+  it('reports nothing derived for a file that carries its own ids', async () => {
+    const result = await runImport({ store, csv: CSV, filename: 'week-1.csv', now: NOW })
+    expect(result.ok).toBe(true)
+    if (result.ok) expect(result.report.derivedIds).toBe(0)
   })
 
   it('creates the batch before any card references it', async () => {

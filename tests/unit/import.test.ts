@@ -1,13 +1,20 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import Papa from 'papaparse'
 import { describe, expect, it } from 'vitest'
 import { parseCardCsv } from '@/lib/import/parse'
+import { isDerivedExternalId } from '@/lib/import/derive-id'
 import { planImport, planImportFromCsv } from '@/lib/import/apply'
 
 const HEADER = 'id,subject,chapter,question,answer'
+const HEADER_WITHOUT_ID = 'subject,chapter,question,answer'
 
 function csv(...rows: string[]) {
   return [HEADER, ...rows].join('\n')
+}
+
+function withoutId(...rows: string[]) {
+  return [HEADER_WITHOUT_ID, ...rows].join('\n')
 }
 
 function parsedOk(text: string) {
@@ -48,6 +55,7 @@ describe('row parsing', () => {
     expect(result.cards).toEqual([
       {
         externalId: 1,
+        idSource: 'file',
         subject: 'COMP0066 Programming',
         chapter: 'Collections',
         question: 'What is a tuple?',
@@ -109,9 +117,122 @@ describe('row rejection', () => {
     expect(result.rejected[0].reason).toMatch(/duplicate/i)
   })
 
-  it('reports the line number, so an unusable id can still be located', () => {
-    const result = parsedOk(csv('1,S,C,Q,A', ',S,C,Q,A'))
+  it('reports the line number when there is no id to quote', () => {
+    const result = parsedOk(withoutId('S,C,Q,A', 'S,C,,A'))
+    expect(result.rejected).toHaveLength(1)
+    expect(result.rejected[0].id).toBeNull()
     expect(result.rejected[0].line).toBe(3)
+  })
+})
+
+describe('a file with no id column', () => {
+  it('is accepted and given ids rather than rejected', () => {
+    const result = parsedOk(withoutId('S,C,Q1,A1', 'S,C,Q2,A2'))
+    expect(result.cards).toHaveLength(2)
+    expect(result.rejected).toEqual([])
+    expect(result.cards.map((c) => c.idSource)).toEqual(['derived', 'derived'])
+  })
+
+  it('derives ids that are whole, positive and safe integers', () => {
+    const result = parsedOk(withoutId('S,C,Q,A'))
+    const [id] = result.cards.map((c) => c.externalId)
+    expect(Number.isSafeInteger(id)).toBe(true)
+    expect(id).toBeGreaterThan(0)
+    expect(isDerivedExternalId(id)).toBe(true)
+  })
+
+  it('cannot collide with an id a file wrote by hand', () => {
+    // Derived ids live in a reserved high range, so a deck whose ids were
+    // hand-numbered 1..n is never shadowed by one.
+    const result = parsedOk(withoutId('S,C,Q,A'))
+    expect(result.cards[0].externalId).toBeGreaterThan(144)
+    expect(isDerivedExternalId(1)).toBe(false)
+  })
+
+  it('gives the same card the same id every time', () => {
+    const first = parsedOk(withoutId('S,C,Q,A')).cards[0].externalId
+    const second = parsedOk(withoutId('S,C,Q,A')).cards[0].externalId
+    expect(second).toBe(first)
+  })
+
+  it('gives different cards different ids', () => {
+    const result = parsedOk(withoutId('S,C,Q1,A', 'S,C,Q2,A', 'S,C2,Q1,A'))
+    expect(new Set(result.cards.map((c) => c.externalId)).size).toBe(3)
+  })
+
+  it('does not let whitespace change a card\u2019s identity', () => {
+    const tidy = parsedOk(withoutId('S,C,Q,A')).cards[0].externalId
+    const padded = parsedOk(withoutId('  S  ,  C  ,  Q  ,  A  ')).cards[0].externalId
+    expect(padded).toBe(tidy)
+  })
+
+  it('still rejects a blank question, chapter or subject', () => {
+    const result = parsedOk(withoutId('S,C,,A', 'S,,Q,A', ',C,Q,A', 'S,C,Q,A'))
+    expect(result.cards).toHaveLength(1)
+    expect(result.rejected).toHaveLength(3)
+  })
+
+  it('rejects the second copy of a row duplicated inside the file', () => {
+    const result = parsedOk(withoutId('S,C,Q,A', 'S,C,Q,A'))
+    expect(result.cards).toHaveLength(1)
+    expect(result.rejected).toHaveLength(1)
+    expect(result.rejected[0].reason).toMatch(/duplicate/i)
+    expect(result.rejected[0].reason).toMatch(/line 2/)
+  })
+
+  it('ignores unknown extra columns, as the five-column form does', () => {
+    const result = parseCardCsv('subject,chapter,question,answer,difficulty\nS,C,Q,A,hard')
+    expect(result.ok).toBe(true)
+    if (result.ok) expect(result.cards).toHaveLength(1)
+  })
+
+  it('still rejects the four columns in the wrong order', () => {
+    expect(parseCardCsv('chapter,subject,question,answer\nC,S,Q,A').ok).toBe(false)
+  })
+
+  it('is a no-op when the same id-less file is imported twice', () => {
+    // The guarantee the derivation exists for: FR-003 and SC-006 hold for a
+    // file that never said which card was which.
+    const text = withoutId('S,C,Q1,A1', 'S,C,Q2,A2', 'S,C,Q3,A3')
+    const first = planImportFromCsv(text, new Set())
+    if (!first.ok) throw new Error(first.reason)
+    expect(first.plan.added).toHaveLength(3)
+    expect(first.plan.derivedIds).toBe(3)
+
+    const held = new Set(first.plan.added.map((c) => c.externalId))
+    const second = planImportFromCsv(text, held)
+    if (!second.ok) throw new Error(second.reason)
+    expect(second.plan.added).toEqual([])
+    expect(second.plan.skipped).toHaveLength(3)
+    expect(second.plan.rejected).toEqual([])
+    expect(second.plan.derivedIds).toBe(0)
+  })
+
+  it('reports nothing derived for a file that brought its own ids', () => {
+    const plan = planImport(parsedOk(csv('1,S,C,Q,A')), new Set())
+    expect(plan.derivedIds).toBe(0)
+  })
+})
+
+describe('a blank id cell', () => {
+  it('is derived rather than rejected, column or no column', () => {
+    const result = parsedOk(csv('1,S,C,Q1,A1', ',S,C,Q2,A2'))
+    expect(result.cards).toHaveLength(2)
+    expect(result.rejected).toEqual([])
+    expect(result.cards.map((c) => c.idSource)).toEqual(['file', 'derived'])
+  })
+
+  it('leaves a non-integer id rejected, because it was meant to be an id', () => {
+    const result = parsedOk(csv('abc,S,C,Q,A', '2,S,C,Q,A'))
+    expect(result.cards.map((c) => c.externalId)).toEqual([2])
+    expect(result.rejected[0].id).toBe('abc')
+    expect(result.rejected[0].reason).toMatch(/id/i)
+  })
+
+  it('derives the same id a file with no column at all would give', () => {
+    const withColumn = parsedOk(csv(',S,C,Q,A')).cards[0].externalId
+    const withoutColumn = parsedOk(withoutId('S,C,Q,A')).cards[0].externalId
+    expect(withColumn).toBe(withoutColumn)
   })
 })
 
@@ -149,9 +270,11 @@ describe('planImport', () => {
 })
 
 describe('the real deck', () => {
+  const realDeckPath = () =>
+    fileURLToPath(new URL('../../flashcards_2026-11-10.csv', import.meta.url))
+
   it('parses flashcards_2026-11-10.csv cleanly', () => {
-    const path = fileURLToPath(new URL('../../flashcards_2026-11-10.csv', import.meta.url))
-    const result = parseCardCsv(readFileSync(path, 'utf8'))
+    const result = parseCardCsv(readFileSync(realDeckPath(), 'utf8'))
     expect(result.ok).toBe(true)
     if (!result.ok) return
     expect(result.rejected).toEqual([])
@@ -159,6 +282,27 @@ describe('the real deck', () => {
     expect(result.cards.map((c) => c.externalId)).toEqual(
       Array.from({ length: 144 }, (_, i) => i + 1),
     )
+    expect(new Set(result.cards.map((c) => c.subject)).size).toBe(4)
+  })
+
+  it('parses the same deck with its id column stripped off', () => {
+    // The shape a learner actually exports from elsewhere: the real deck,
+    // real quoting, real Markdown, and not one id in the file.
+    const text = readFileSync(realDeckPath(), 'utf8')
+    const idless = Papa.unparse(
+      Papa.parse<Record<string, string>>(text, { header: true, skipEmptyLines: 'greedy' }).data.map(
+        ({ subject, chapter, question, answer }) => ({ subject, chapter, question, answer }),
+      ),
+    )
+
+    const result = parseCardCsv(idless)
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.rejected).toEqual([])
+    expect(result.cards).toHaveLength(144)
+    expect(result.cards.every((c) => c.idSource === 'derived')).toBe(true)
+    // 144 cards, 144 distinct ids: no derivation collided on real data.
+    expect(new Set(result.cards.map((c) => c.externalId)).size).toBe(144)
     expect(new Set(result.cards.map((c) => c.subject)).size).toBe(4)
   })
 })

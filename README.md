@@ -326,6 +326,30 @@ happened as far as the deck is concerned, and the screen reports those counts se
 opened: reconstructing each card's confidence from its history would mean re-deriving the
 `card_confidence` view's rule in TypeScript, and the two definitions would drift.
 
+### Importing cards
+
+The upload screen and `pnpm seed` accept either of two headers, matched exactly and
+case-sensitively:
+
+```csv
+id,subject,chapter,question,answer
+subject,chapter,question,answer
+```
+
+Extra trailing columns are ignored in both forms, so an upstream addition does not break a
+Wednesday import. Anything else rejects the whole file, with nothing applied.
+
+`id` is a card's permanent identity, and the import's idempotence rests on it: re-importing a
+file must skip every row rather than add it twice. A file that supplies its own ids keeps that
+guarantee outright and remains the preferred shape. A file that omits the column — or leaves a
+cell blank — has each id **derived from the card's own text** instead of being refused, so the
+same four fields always produce the same id and a second import of the same file still changes
+nothing. The trade is real and the import report states it: editing a card's wording in an
+id-less file changes its identity, so the next import adds it as a new card. Derived ids live
+in a reserved range above `10^12`, where they cannot collide with an id written by hand. See
+[`lib/import/derive-id.ts`](lib/import/derive-id.ts) for why this is a derivation rather than a
+counter — a counter would duplicate the whole deck on re-import.
+
 ### Exporting the deck
 
 `GET /api/export`, linked from `/settings`, is the whole of FR-038: every card, its scheduling
