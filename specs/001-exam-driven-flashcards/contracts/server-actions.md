@@ -184,11 +184,14 @@ type ImportReport = {
   added: number
   skipped: number
   rejected: { id: string | null; line: number; reason: string }[]
+  derivedIds: number
   newSubjectsNeedingExamDate: { subjectId: string; subject: string }[]
 }
 ```
 
-Rejects the whole file per [csv-import.md](./csv-import.md).
+Rejects the whole file per [csv-import.md](./csv-import.md). `derivedIds` counts the added
+cards whose `id` the application derived because the file carried none; it is zero for a file
+that brought its own ids, and the upload screen states it when it is not.
 
 ### `setExamDate(subjectId, examDate: string | null): Promise<void>`
 

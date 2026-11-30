@@ -86,6 +86,9 @@ describe('the exported card', () => {
     expect(parsed.cards).toEqual([
       {
         externalId: 17,
+        // The export carries its own ids, so nothing is derived on the way
+        // back in: the round trip preserves identity exactly.
+        idSource: 'file',
         subject: 'Programming',
         chapter: 'Recursion',
         question: 'What does a base case do?',

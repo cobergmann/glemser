@@ -24,6 +24,11 @@ export type ImportReport = {
   added: number
   skipped: number
   rejected: RowRejection[]
+  /**
+   * How many added cards had their id derived from their content because the
+   * file carried no `id` column. Zero for a file that brought its own ids.
+   */
+  derivedIds: number
   /** A subject invented by this import has no exam date yet (FR-021). */
   newSubjectsNeedingExamDate: { subjectId: string; subject: string }[]
 }
@@ -161,6 +166,7 @@ export async function runImport({
       added: rows.length,
       skipped: plan.skipped.length,
       rejected: plan.rejected,
+      derivedIds: plan.derivedIds,
       newSubjectsNeedingExamDate,
     },
   }

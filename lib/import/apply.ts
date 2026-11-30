@@ -7,13 +7,24 @@
  * — as the guarantee of last resort; this is the guarantee the learner sees.
  */
 
-import { parseCardCsv, type ParsedCard, type RowRejection } from '@/lib/import/parse'
+import {
+  countDerivedIds,
+  parseCardCsv,
+  type ParsedCard,
+  type RowRejection,
+} from '@/lib/import/parse'
 
 export type ImportPlan = {
   added: ParsedCard[]
   /** External ids already held, which are left completely untouched (FR-003). */
   skipped: number[]
   rejected: RowRejection[]
+  /**
+   * How many of `added` were given an id by the application because the file
+   * did not supply one. Reported so the learner is never silently relying on a
+   * weaker identity than they think (FR-006).
+   */
+  derivedIds: number
 }
 
 export type ParsedRows = {
@@ -33,7 +44,12 @@ export function planImport(parsed: ParsedRows, existing: ReadonlySet<number>): I
     }
   }
 
-  return { added, skipped, rejected: [...parsed.rejected] }
+  return {
+    added,
+    skipped,
+    rejected: [...parsed.rejected],
+    derivedIds: countDerivedIds(added),
+  }
 }
 
 export type PlanFromCsv = { ok: true; plan: ImportPlan } | { ok: false; reason: string }

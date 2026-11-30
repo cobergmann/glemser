@@ -248,6 +248,9 @@ async function main(): Promise<void> {
     console.log(`  added    ${report.added}`)
     console.log(`  skipped  ${report.skipped}  (already held, left untouched)`)
     console.log(`  rejected ${report.rejected.length}`)
+    if (report.derivedIds > 0) {
+      console.log(`  derived  ${report.derivedIds}  (no id in the file; derived from card text)`)
+    }
 
     for (const rejection of report.rejected) {
       console.log(`    line ${rejection.line} (id ${rejection.id ?? '-'}): ${rejection.reason}`)
