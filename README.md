@@ -293,6 +293,15 @@ request already.
 The workflow has no secrets and cannot reach the hosted project. It starts its own stack, and
 both suites refuse a non-local host.
 
+### Running a session from the keyboard
+
+A session needs no mouse: **space** reveals the answer, then **1**, **2**, **3** and **4**
+grade it Again, Hard, Good and Easy. Both hints are shown on the buttons from the `sm`
+breakpoint up, where there is room for them and a keyboard to use them.
+
+Space is bound only while the answer is hidden. Once the grade bar is up it is a plain button
+bar again, so space cannot reveal a card and grade it in the same press.
+
 ### What "confident" means
 
 `card_confidence` and `card_coverage` are SQL views, and they are the only definitions of
