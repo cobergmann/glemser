@@ -223,6 +223,26 @@ export function StudySession({ initialQueue, mode = 'scheduled', baseline = [] }
     [card, mode],
   )
 
+  // Space reveals the answer, so a desktop session is one hand and no mouse:
+  // space, then 1-4 in the grade bar. Registered only while the answer is
+  // hidden, so space never reaches a focused grade button and grades the card
+  // the moment it is revealed.
+  useEffect(() => {
+    if (revealed) return
+
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== ' ') return
+      if (event.metaKey || event.ctrlKey || event.altKey) return
+      // Space is the page's scroll key; without this the card jumps as well
+      // as opening.
+      event.preventDefault()
+      setRevealed(true)
+    }
+
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [revealed])
+
   const unsaved = buffer.pending.length
   const rejected = buffer.rejected.length
 
@@ -290,6 +310,9 @@ export function StudySession({ initialQueue, mode = 'scheduled', baseline = [] }
           className="min-h-12 rounded-lg border border-black/15 text-sm font-medium dark:border-white/20"
         >
           Show answer
+          <span aria-hidden className="ml-1 hidden opacity-40 sm:inline">
+            space
+          </span>
         </button>
       )}
 

@@ -73,6 +73,39 @@ test('scenario 2: revealing the answer offers exactly four grades', async ({ pag
   }
 })
 
+test('space reveals the answer and the grade keys carry the session on', async ({
+  page,
+  context,
+}) => {
+  await signedInLearner(context, [
+    {
+      name: 'Programming',
+      examDate: inDays(10),
+      cards: [
+        { question: 'First question', answer: 'First answer', due: hoursAgo(2) },
+        { question: 'Second question', answer: 'Second answer', due: hoursAgo(1) },
+      ],
+    },
+  ])
+
+  await page.goto('/study')
+  await expect(page.getByText('First question')).toBeVisible()
+
+  // Nothing is focused: the shortcut is on the window, not on the button, so
+  // a session can be run from the keyboard without tabbing to anything first.
+  await page.keyboard.press('Space')
+  await expect(page.getByText('First answer')).toBeVisible()
+
+  await page.keyboard.press('3')
+  await expect(page.getByText('Second question')).toBeVisible()
+
+  // The next card is hidden again, so space works for every card and not just
+  // the first.
+  await expect(page.getByRole('button', { name: 'Show answer' })).toBeVisible()
+  await page.keyboard.press('Space')
+  await expect(page.getByText('Second answer')).toBeVisible()
+})
+
 test('scenario 3: an interval that would land after the exam is cut back to it', async ({
   page,
   context,
