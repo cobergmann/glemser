@@ -68,7 +68,7 @@ export default async function DrillPage({
 
 function Shell({ heading, children }: { heading: string; children: React.ReactNode }) {
   return (
-    <main className="mx-auto flex min-h-dvh max-w-xl flex-col gap-6 px-4 py-10">
+    <main className="mx-auto flex grow max-w-xl flex-col gap-6 px-4 py-10">
       <div className="flex flex-col gap-2">
         <h1 className="text-2xl font-semibold tracking-tight">{heading}</h1>
         <p className="text-sm opacity-70">

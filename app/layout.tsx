@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next'
 import type { ReactNode } from 'react'
+import { NavBar } from '@/components/NavBar'
 import { RegisterServiceWorker } from '@/components/RegisterServiceWorker'
 import './globals.css'
 
@@ -17,13 +18,24 @@ export const viewport: Viewport = {
   // The grade bar is thumb-anchored to the bottom of the viewport (FR-033),
   // so the layout must not be resized by a pinch zoom mid-session.
   maximumScale: 1,
+  // Without this, `env(safe-area-inset-*)` resolves to zero and the insets in
+  // the nav bar and the grade bar do nothing. Installed on iOS that matters:
+  // `black-translucent` above puts the status bar over the page, and the home
+  // indicator sits over the bottom of it, so both bars need the real figures.
+  // Portrait-locked by the manifest, so the side insets are not in play.
+  viewportFit: 'cover',
   themeColor: '#0a0a0a',
 }
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
-      <body className="min-h-dvh antialiased">
+      {/* A column, so the page below the bar can grow to fill what is left of
+          the viewport. Each page's <main> is `grow` rather than `min-h-dvh`
+          for the same reason: a full-height page plus a bar above it would be
+          taller than the screen and scroll for no reason. */}
+      <body className="flex min-h-dvh flex-col antialiased">
+        <NavBar />
         {children}
         <RegisterServiceWorker />
       </body>

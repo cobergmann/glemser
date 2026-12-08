@@ -169,6 +169,14 @@ export function StudySession({ initialQueue, mode = 'scheduled', baseline = [] }
     return () => {
       window.removeEventListener('pagehide', drain)
       document.removeEventListener('visibilitychange', onVisibility)
+      // Leaving by the navigation bar is not leaving the page: a client-side
+      // transition unmounts this and fires neither of the events above, so
+      // anything still pending would go with it. With a navigation bar above
+      // the card on every screen, that is the likely way out of a session
+      // rather than a corner case. Replaying is free — a grade settles by its
+      // client review id — so a beacon that duplicates an in-flight flush
+      // costs nothing, and one that does not duplicate it saves the grade.
+      drain()
     }
   }, [])
 
@@ -268,7 +276,7 @@ export function StudySession({ initialQueue, mode = 'scheduled', baseline = [] }
     const reviewed = graded.length
 
     return (
-      <main className="mx-auto flex min-h-dvh max-w-xl flex-col justify-center gap-5 px-4 py-10">
+      <main className="mx-auto flex grow max-w-xl flex-col justify-center gap-5 px-4 py-10">
         <h1 className="text-2xl font-semibold tracking-tight">
           {drilling ? 'Drill complete' : 'Session complete'}
         </h1>
@@ -288,7 +296,7 @@ export function StudySession({ initialQueue, mode = 'scheduled', baseline = [] }
   }
 
   return (
-    <main className="mx-auto flex min-h-dvh max-w-xl flex-col gap-6 px-4 pt-6 pb-28">
+    <main className="mx-auto flex grow max-w-xl flex-col gap-6 px-4 pt-6 pb-28">
       <header className="flex items-baseline justify-between gap-3 text-xs opacity-60">
         <span>
           {card.subject} · {card.chapter}

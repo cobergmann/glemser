@@ -29,8 +29,12 @@ rather than softened.
 
 `/settings` holds the exam dates, the timezone and the cards that have been suspended or
 flagged, so a date can be set, changed or cleared at any time and a suspended card has a way
-back into the queue. The application installs to a phone home screen and opens without browser
-chrome.
+back into the queue.
+
+The application installs to a phone home screen and opens without browser chrome. That leaves
+no back button anywhere on the screen, so every signed-in page carries a navigation bar across
+the top — Home, Readiness, Drill, Import, Settings — a session included. Leaving a card is a
+tap, not an edge swipe the learner has to already know about.
 
 `/study/drill` is the cram path: pick a subject, then the whole subject or one chapter, and
 optionally only the cards that are not yet confident. Every card in the scope is offered
@@ -301,6 +305,28 @@ breakpoint up, where there is room for them and a keyboard to use them.
 
 Space is bound only while the answer is hidden. Once the grade bar is up it is a plain button
 bar again, so space cannot reveal a card and grade it in the same press.
+
+### Why the navigation bar is at the top
+
+On a phone the bottom is the better place for navigation, and it is already taken: the grade
+bar is fixed there so a long answer cannot push Easy under the thumb reaching for Again
+(FR-033). A tab bar below it would cover it or move it. The top is free on every screen, and
+leaving a page happens once, not four times a card.
+
+The bar is sticky, so a long readiness list cannot scroll the way out off the screen. It is
+absent from exactly two pages — `/sign-in`, where every link would bounce straight back, and
+`/offline`, where a navigation is the one thing the service worker will not serve from a
+cache. Which item is current is decided in [`lib/nav/items.ts`](lib/nav/items.ts), which is
+plain functions over a pathname and is unit-tested as such. There is no Study item: the due
+count on the entry screen is what says whether a session is worth starting, and a link
+straight into a card would skip it — the same reason `start_url` is `/`.
+
+Installed, two details carry it. The viewport is `viewport-fit=cover`, without which
+`env(safe-area-inset-*)` is zero and both bars ignore the safe area — iOS draws a standalone
+window's status bar over the page, so the top row would otherwise sit under the clock. And
+leaving a session by the bar is a client-side transition, which fires neither `pagehide` nor
+`visibilitychange`: the session drains its grade buffer over `sendBeacon` when it unmounts as
+well. A replay costs nothing, because the server settles a grade by its client review id.
 
 ### What "confident" means
 
