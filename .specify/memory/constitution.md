@@ -1,8 +1,13 @@
 # Glemser Constitution
 
-Glemser is a spaced-repetition flashcard application for a single learner sitting four
-UCL COMP exams. It exists to make those exams go well. Everything below is written to
-keep that purpose from being diluted by features that merely look useful.
+Glemser is a spaced-repetition flashcard application for a small group of learners
+sitting the same four UCL COMP exams from the same deck. It exists to make those exams go
+well. Everything below is written to keep that purpose from being diluted by features that
+merely look useful.
+
+Content is shared and progress is personal. There is one deck, maintained by one curator;
+each learner's schedule, history and figures are their own and are visible to nobody else.
+Where this document says "the learner", it means the one signed in.
 
 ## Core Principles
 
@@ -60,6 +65,10 @@ questions at a glance: how much is cleared, how much lies ahead.
 - CSV import is the only way cards enter the system. The application never authors
   content.
 - Imports are idempotent: importing the same file twice changes nothing.
+- The deck is imported once, for everyone. Only a curator may write it, and curation is
+  granted in the database rather than through the application.
+- A learner's schedule, history, suspensions and flags are theirs alone. No learner may
+  read another's, and nothing in the interface reveals that another exists.
 - Review history is the learner's asset. It is exportable, and it survives schema
   changes through migration, never through a reset.
 
@@ -67,8 +76,9 @@ questions at a glance: how much is cleared, how much lies ahead.
 
 - **Frontend**: TypeScript, Next.js (App Router), React. Installable PWA.
 - **Hosting**: Vercel.
-- **Data and auth**: Supabase (Postgres, Row Level Security, Supabase Auth with Google
-  as the only identity provider).
+- **Data and auth**: Supabase (Postgres, Row Level Security, Supabase Auth with an email
+  address and a password as the only sign-in method). Accounts are created out of band, in
+  the Supabase dashboard; the application has no registration.
 - **Scheduler**: a maintained FSRS library for TypeScript.
 - **Connectivity**: the application is online-first. It does not provide offline study.
   It must, however, not lose a grade to a brief connectivity drop (see spec FR-031).
@@ -84,8 +94,9 @@ questions at a glance: how much is cleared, how much lies ahead.
   scripts, commands, features or stated limitations updates the README and any other
   contributor doc in the same pull request. When nothing needs changing, the pull request
   says so explicitly.
-- **Row Level Security** is enabled on every table that holds learner data, with a policy
-  committed alongside the table.
+- **Row Level Security** is enabled on every table, with its policies committed alongside
+  the table: a learner's own rows for the tables that hold progress, read-for-all and
+  curator-write for the tables that hold the deck.
 - **Scheduler tests are mandatory.** The exam clamp, queue ordering and import idempotence
   have tests before they have implementations.
 - Every pull request names the principles it touches and justifies any added complexity
@@ -98,4 +109,13 @@ version bump, a one-line rationale recorded here, and an update to any spec that
 amendment invalidates. Complexity that cannot be justified against Principle IV is
 removed rather than documented.
 
-**Version**: 1.0.0 | **Ratified**: 2026-11-13 | **Last Amended**: 2026-11-13
+### Amendments
+
+- **2.0.0 (2026-12-08)** — Several learners, one deck. The application was written for one
+  learner, which made Google the only sign-in method and made every row that learner's
+  property. Both had to change at once to let other people onto the same exams: identity
+  became an address and a password, which can be handed to someone, and the deck stopped
+  carrying `learner_id` so that progress alone is gated. Supersedes FR-034 and FR-035 of
+  spec 001; specified in `specs/022-accounts-and-shared-deck/`.
+
+**Version**: 2.0.0 | **Ratified**: 2026-11-13 | **Last Amended**: 2026-12-08

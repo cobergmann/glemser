@@ -9,6 +9,10 @@
  * RLS is exercised the way Supabase itself enforces it: by switching to the
  * `authenticated` role and setting the JWT claims PostgREST would set, rather
  * than by trusting that a policy exists.
+ *
+ * Since spec 022 the deck is shared, so a seeded deck belongs to nobody: these
+ * fixtures create it as the owner and then say which learner has a standing in
+ * it. `learner_id` appears only on the tables that hold progress.
  */
 
 import { Pool, type PoolClient } from 'pg'
@@ -39,6 +43,20 @@ export async function createLearner(timezone = 'Europe/London'): Promise<string>
     timezone,
   ])
   return learnerId
+}
+
+/**
+ * Makes a learner a deck curator, which writing the deck requires (FR-090).
+ *
+ * As the owner, because `deck_curators` has no insert policy at all and that
+ * absence is what stops an account granting itself curation (FR-091). This is
+ * the test's stand-in for the dashboard.
+ */
+export async function makeCurator(learnerId: string): Promise<void> {
+  await pool.query(
+    `insert into deck_curators (learner_id) values ($1) on conflict (learner_id) do nothing`,
+    [learnerId],
+  )
 }
 
 export async function deleteLearner(learnerId: string): Promise<void> {
@@ -80,39 +98,44 @@ export async function asOwner<T>(run: (client: PoolClient) => Promise<T>): Promi
 }
 
 export type SeededDeck = {
-  learnerId: string
   subjectId: string
   chapterId: string
   cardIds: string[]
 }
 
-/** A subject with an exam date and `cardCount` cards, created as the owner. */
-export async function seedDeck(
-  learnerId: string,
-  { examDate, cardCount = 3 }: { examDate: string | null; cardCount?: number },
-): Promise<SeededDeck> {
+/**
+ * A subject with an exam date and `cardCount` cards, created as the owner.
+ *
+ * It belongs to no learner: there is one deck (FR-085). The subject's name and
+ * the cards' ids are random because both are unique across that one deck now,
+ * so two fixtures must not collide.
+ */
+export async function seedDeck({
+  examDate,
+  cardCount = 3,
+}: {
+  examDate: string | null
+  cardCount?: number
+}): Promise<SeededDeck> {
   return asOwner(async (client) => {
     const subject = await client.query<{ id: string }>(
-      `insert into subjects (learner_id, name, exam_date)
-       values ($1, $2, $3) returning id`,
-      [learnerId, `Subject ${Math.random().toString(36).slice(2, 8)}`, examDate],
+      `insert into subjects (name, exam_date) values ($1, $2) returning id`,
+      [`Subject ${Math.random().toString(36).slice(2, 8)}`, examDate],
     )
     const subjectId = subject.rows[0].id
 
     const chapter = await client.query<{ id: string }>(
-      `insert into chapters (learner_id, subject_id, name)
-       values ($1, $2, 'Chapter one') returning id`,
-      [learnerId, subjectId],
+      `insert into chapters (subject_id, name) values ($1, 'Chapter one') returning id`,
+      [subjectId],
     )
     const chapterId = chapter.rows[0].id
 
     const cardIds: string[] = []
     for (let index = 0; index < cardCount; index += 1) {
       const card = await client.query<{ id: string }>(
-        `insert into cards (learner_id, external_id, subject_id, chapter_id, question, answer)
-         values ($1, $2, $3, $4, $5, $6) returning id`,
+        `insert into cards (external_id, subject_id, chapter_id, question, answer)
+         values ($1, $2, $3, $4, $5) returning id`,
         [
-          learnerId,
           Math.floor(Math.random() * 1_000_000_000) + index,
           subjectId,
           chapterId,
@@ -123,11 +146,16 @@ export async function seedDeck(
       cardIds.push(card.rows[0].id)
     }
 
-    return { learnerId, subjectId, chapterId, cardIds }
+    return { subjectId, chapterId, cardIds }
   })
 }
 
-/** Gives a card a scheduling state, as a review would. */
+/**
+ * Gives a card a scheduling state for one learner, as a review would.
+ *
+ * One row per learner per card since spec 022, so the conflict target names
+ * both: two learners holding the same card is the ordinary case, not a clash.
+ */
 export async function setCardState(
   learnerId: string,
   cardId: string,
@@ -143,7 +171,7 @@ export async function setCardState(
     `insert into card_states
        (card_id, learner_id, fsrs_card, due, scheduled_days, reps, lapses, last_grade, last_review)
      values ($1, $2, $3::jsonb, $4, $5, $6, $7, $8, now())
-     on conflict (card_id) do update set
+     on conflict (learner_id, card_id) do update set
        due = excluded.due,
        scheduled_days = excluded.scheduled_days,
        last_grade = excluded.last_grade`,

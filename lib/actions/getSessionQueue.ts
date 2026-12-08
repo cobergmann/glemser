@@ -17,6 +17,7 @@ import { requireLearner } from '@/lib/auth/session'
 import { createClient } from '@/lib/supabase/server'
 import { learnerTimeZone } from '@/lib/review/store'
 import { selectAllRows } from '@/lib/supabase/page'
+import { embeddedOne } from '@/lib/supabase/embed'
 import {
   orderDrillQueue,
   orderDueQueue,
@@ -44,26 +45,39 @@ export type SessionQueueInput =
       notConfidentOnly?: boolean
     }
 
+/**
+ * The signed-in learner's own row for a card, or nothing. Suspension and
+ * flagging live here rather than on the card since spec 022: the deck is
+ * shared, so a card the learner has set aside must not be set aside for
+ * everyone (FR-086, FR-089).
+ */
+type StateRow = {
+  due: string
+  last_grade: number | null
+  fsrs_card: { state?: number }
+  suspended: boolean
+  flagged: boolean
+}
+
 type CardRow = {
   id: string
   external_id: number
   question: string
   answer: string
-  flagged: boolean
-  suspended: boolean
   subject_id: string
   chapter_id: string
   subjects: { name: string; exam_date: string | null }
   chapters: { name: string }
-  card_states: { due: string; last_grade: number | null; fsrs_card: { state?: number } } | null
+  /** Empty for a card this learner has never been scheduled (FR-087). */
+  card_states: StateRow[] | StateRow | null
 }
 
 const FSRS_STATE_NEW = 0
 
 const CARD_COLUMNS =
-  'id, external_id, question, answer, flagged, suspended, subject_id, chapter_id,' +
+  'id, external_id, question, answer, subject_id, chapter_id,' +
   ' subjects!inner(name, exam_date), chapters!inner(name),' +
-  ' card_states(due, last_grade, fsrs_card)'
+  ' card_states(due, last_grade, fsrs_card, suspended, flagged)'
 
 export async function getSessionQueue(input: SessionQueueInput): Promise<QueuedCard[]> {
   await requireLearner()
@@ -74,11 +88,11 @@ export async function getSessionQueue(input: SessionQueueInput): Promise<QueuedC
   // Paged rather than a plain select: PostgREST caps one response, and a
   // truncated queue would present itself as the whole of today's work.
   const rows = await selectAllRows<CardRow>((from, to) => {
-    const query = supabase
-      .from('cards')
-      .select(CARD_COLUMNS)
-      .eq('suspended', false)
-      .order('id', { ascending: true })
+    // Suspended cards are dropped by `orderDueQueue` and `orderDrillQueue`,
+    // which both already take suspension as an input — and the flag is now on
+    // the learner's own row, where a filter on the embed could not tell
+    // "not suspended" from "no row yet".
+    const query = supabase.from('cards').select(CARD_COLUMNS).order('id', { ascending: true })
 
     return (input.mode === 'drill' ? query.eq('subject_id', input.subjectId) : query).range(
       from,
@@ -112,7 +126,7 @@ export async function getSessionQueue(input: SessionQueueInput): Promise<QueuedC
         chapter: row.chapters.name,
         question: row.question,
         answer: row.answer,
-        flagged: row.flagged,
+        flagged: embeddedOne(row.card_states)?.flagged ?? false,
         dueAt: queued.dueAt,
       },
     ]
@@ -133,15 +147,19 @@ function subjectsOf(rows: readonly CardRow[]): QueueSubject[] {
 }
 
 function queueCard(row: CardRow): QueueCard {
+  const state = embeddedOne(row.card_states)
+
   return {
     cardId: row.id,
     subjectId: row.subject_id,
-    dueAt: row.card_states?.due ?? null,
-    // A card with no state row has never been scheduled, which is what the
-    // ordering means by new. Import writes one, so this is a guard, not a path.
-    state: row.card_states?.fsrs_card?.state ?? FSRS_STATE_NEW,
-    lastGrade: row.card_states?.last_grade ?? null,
-    suspended: row.suspended,
+    dueAt: state?.due ?? null,
+    // No row means this learner has never been scheduled this card, which is
+    // what the ordering means by new. Since the deck became shared that is an
+    // ordinary case rather than a guard: a card imported before the account
+    // existed arrives here with nothing (FR-087).
+    state: state?.fsrs_card?.state ?? FSRS_STATE_NEW,
+    lastGrade: state?.last_grade ?? null,
+    suspended: state?.suspended ?? false,
   }
 }
 

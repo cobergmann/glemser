@@ -19,7 +19,7 @@ export type ServerClientResult = {
   /**
    * Cache headers `@supabase/ssr` asked us to set because auth cookies were
    * written. A route handler returning its own Response must copy these on to
-   * it; see app/auth/callback/route.ts.
+   * it; see app/auth/sign-out/route.ts.
    */
   pendingHeaders: CookieWriteHeaders
 }

@@ -116,6 +116,18 @@ export async function newCardState(now: Date): Promise<StoredFsrsCard> {
   return scheduler.newCard({ now }) as StoredFsrsCard
 }
 
+/**
+ * The instant a card is due, read off the card itself so `card_states.due` and
+ * `fsrs_card` cannot disagree. The field is a Date before it goes through JSON
+ * and a string after, so both are accepted.
+ */
+export function dueOf(card: StoredFsrsCard, fallback: Date): string {
+  const value = card.dueAt
+  if (value instanceof Date) return value.toISOString()
+  if (typeof value === 'string') return value
+  return fallback.toISOString()
+}
+
 export async function reviewCard({
   fsrsCard,
   grade,

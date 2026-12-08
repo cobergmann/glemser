@@ -1,11 +1,21 @@
 /**
  * A signed-in learner with a known deck.
  *
- * The sign-in screen offers only Google, and an end-to-end test cannot drive
- * Google. So the session is built the way the application itself would end up
- * with one: `@supabase/ssr` signs in against the local stack and we record the
- * cookies it writes, rather than hand-assembling a cookie whose format would
- * drift the next time the library changes it.
+ * The session is built rather than typed: `@supabase/ssr` signs in against the
+ * local stack and we record the cookies it writes, so the application sees
+ * exactly the session it would have issued itself and no test but
+ * sign-in.spec.ts depends on the sign-in screen. Since spec 022 the screen
+ * could be driven — it is a form now, not a Google round-trip — and
+ * sign-in.spec.ts does drive it; the rest keep the shortcut, which is faster
+ * and keeps a change to that screen from failing every other suite.
+ *
+ * **The deck is shared, so these fixtures are not independent.** One deck
+ * exists for everybody (spec 022), subject names are unique across it, and the
+ * entry screen counts every card in it — so a fixture cannot add its subjects
+ * beside another test's and assert on a total. `seedDeck` therefore empties the
+ * deck before writing, and the suite runs one test at a time
+ * (`workers: 1` in playwright.config.ts). That also means a run deletes any
+ * deck `pnpm seed` left in the local stack.
  *
  * Always the local stack. These tests write data, so the hosted project is out
  * of bounds whatever providers it happens to accept.
@@ -15,7 +25,7 @@ import { randomUUID } from 'node:crypto'
 import type { BrowserContext } from '@playwright/test'
 import { createServerClient } from '@supabase/ssr'
 import { createClient } from '@supabase/supabase-js'
-import { Pool } from 'pg'
+import { Pool, type PoolClient } from 'pg'
 import { localStack } from './local-stack'
 import { newCardState, reviewCard, type Grade } from '@/lib/scheduler/scheduler'
 
@@ -32,9 +42,9 @@ export type SeededSubject = {
 }
 
 /**
- * Unique per run — the `(learner_id, external_id)` constraint is per learner,
- * but a fixture that reused ids across subjects within one learner would
- * collide — and ascending within a subject's card list.
+ * Unique per run — `external_id` is unique across the whole deck since spec
+ * 022, so two fixtures that reused an id would collide — and ascending within
+ * a subject's card list.
  */
 const EXTERNAL_ID_BASE = Math.floor(Math.random() * 1_000_000) * 1_000
 let externalIdRun = 0
@@ -74,6 +84,35 @@ async function createUser(): Promise<{ id: string; email: string; password: stri
   if (error || !data.user) throw new Error(`could not create a test learner: ${error?.message}`)
 
   return { id: data.user.id, email, password }
+}
+
+/**
+ * Makes a learner a deck curator, which importing and moving an exam date both
+ * require (FR-090).
+ *
+ * Written straight to the table, because `deck_curators` has no insert policy
+ * at all and that absence is what stops an account granting itself curation
+ * (FR-091). A direct connection is the test's stand-in for the dashboard.
+ */
+async function makeCurator(learnerId: string): Promise<void> {
+  await db().query(
+    `insert into deck_curators (learner_id) values ($1) on conflict (learner_id) do nothing`,
+    [learnerId],
+  )
+}
+
+/**
+ * Empties the deck.
+ *
+ * There is one deck now, so "a learner whose deck is exactly `specs`" can only
+ * be arranged by removing what is there. Chapters, cards, scheduling rows and
+ * history all cascade from the subject; import batches are emptied too, since
+ * a card's batch is set null rather than cascaded and the import screen counts
+ * what it finds.
+ */
+async function clearDeck(client: PoolClient): Promise<void> {
+  await client.query('delete from subjects')
+  await client.query('delete from import_batches')
 }
 
 /**
@@ -140,11 +179,16 @@ export type SubjectSpec = {
  * Writes a deck straight to the database rather than importing a CSV: these
  * tests are about the study loop, and going through the import screen would
  * make every one of them depend on User Story 2.
+ *
+ * The deck's own rows carry no learner. The scheduling rows do, and they are
+ * written for `learnerId` — so this seeds one deck and one learner's standing
+ * in it, which is the shape the application now has.
  */
 async function seedDeck(learnerId: string, specs: SubjectSpec[]): Promise<SeededSubject[]> {
   const client = await db().connect()
   try {
     await client.query('begin')
+    await clearDeck(client)
     await client.query(
       `insert into learner_settings (learner_id, timezone) values ($1, 'Europe/London')
        on conflict (learner_id) do nothing`,
@@ -155,8 +199,8 @@ async function seedDeck(learnerId: string, specs: SubjectSpec[]): Promise<Seeded
 
     for (const spec of specs) {
       const subject = await client.query<{ id: string }>(
-        `insert into subjects (learner_id, name, exam_date) values ($1, $2, $3) returning id`,
-        [learnerId, spec.name, spec.examDate],
+        `insert into subjects (name, exam_date) values ($1, $2) returning id`,
+        [spec.name, spec.examDate],
       )
       const subjectId = subject.rows[0].id
 
@@ -170,9 +214,9 @@ async function seedDeck(learnerId: string, specs: SubjectSpec[]): Promise<Seeded
         if (held) return held
 
         const chapter = await client.query<{ id: string }>(
-          `insert into chapters (learner_id, subject_id, name) values ($1, $2, $3)
+          `insert into chapters (subject_id, name) values ($1, $2)
            returning id`,
-          [learnerId, subjectId, name],
+          [subjectId, name],
         )
         chapterIds.set(name, chapter.rows[0].id)
         return chapter.rows[0].id
@@ -184,11 +228,9 @@ async function seedDeck(learnerId: string, specs: SubjectSpec[]): Promise<Seeded
 
         const inserted = await client.query<{ id: string }>(
           `insert into cards
-             (learner_id, external_id, subject_id, chapter_id, question, answer,
-              suspended, flagged)
-           values ($1, $2, $3, $4, $5, $6, $7, $8) returning id`,
+             (external_id, subject_id, chapter_id, question, answer)
+           values ($1, $2, $3, $4, $5) returning id`,
           [
-            learnerId,
             // Deterministic and ascending in fixture order, so a drill's deck
             // ordering is something a test can assert on.
             externalIdFor(index),
@@ -196,8 +238,6 @@ async function seedDeck(learnerId: string, specs: SubjectSpec[]): Promise<Seeded
             chapterId,
             card.question,
             card.answer,
-            card.suspended ?? false,
-            card.flagged ?? false,
           ],
         )
         const cardId = inserted.rows[0].id
@@ -230,10 +270,13 @@ async function seedDeck(learnerId: string, specs: SubjectSpec[]): Promise<Seeded
         // The column and the card must agree on when this card is next due.
         fsrsCard = { ...fsrsCard, dueAt: due }
 
+        // Suspension and flagging are on this row, not on the card: they are
+        // this learner's, and the card is everyone's (FR-086).
         await client.query(
           `insert into card_states
-             (card_id, learner_id, fsrs_card, due, scheduled_days, reps, lapses, last_grade)
-           values ($1, $2, $3::jsonb, $4, $5, $6, 0, $7)`,
+             (card_id, learner_id, fsrs_card, due, scheduled_days, reps, lapses, last_grade,
+              suspended, flagged)
+           values ($1, $2, $3::jsonb, $4, $5, $6, 0, $7, $8, $9)`,
           [
             cardId,
             learnerId,
@@ -242,6 +285,8 @@ async function seedDeck(learnerId: string, specs: SubjectSpec[]): Promise<Seeded
             card.scheduledDays ?? 0,
             reps,
             card.lastGrade ?? null,
+            card.suspended ?? false,
+            card.flagged ?? false,
           ],
         )
 
@@ -289,13 +334,21 @@ export async function signInAs(context: BrowserContext, credentials: Credentials
   await signIn(context, credentials.email, credentials.password)
 }
 
-/** A signed-in learner whose deck is exactly `specs`. */
+/**
+ * A signed-in learner, and a deck that holds exactly `specs`.
+ *
+ * A curator by default: importing and moving an exam date are a curator's to
+ * do (FR-090), and most fixtures want to exercise the application rather than
+ * the guard. Pass `{ curator: false }` for the learner the guard is about.
+ */
 export async function signedInLearner(
   context: BrowserContext,
   specs: SubjectSpec[],
+  { curator = true }: { curator?: boolean } = {},
 ): Promise<Learner> {
   const user = await createUser()
   const subjects = await seedDeck(user.id, specs)
+  if (curator) await makeCurator(user.id)
   await signIn(context, user.email, user.password)
   return {
     id: user.id,
@@ -304,19 +357,60 @@ export async function signedInLearner(
   }
 }
 
+/**
+ * A second learner against the deck that is already there, studying nothing
+ * yet: no subjects written, no scheduling rows, not a curator.
+ *
+ * This is the newcomer the shared deck is for (FR-087) — every card unseen and
+ * due, and nothing of anyone else's history.
+ */
+export async function signedInNewcomer(context: BrowserContext): Promise<Learner> {
+  const user = await createUser()
+  await db().query(
+    `insert into learner_settings (learner_id, timezone) values ($1, 'Europe/London')
+     on conflict (learner_id) do nothing`,
+    [user.id],
+  )
+  await signIn(context, user.email, user.password)
+  return {
+    id: user.id,
+    subjects: [],
+    credentials: { email: user.email, password: user.password },
+  }
+}
+
+/**
+ * An account that exists and has never signed in: no settings row, no
+ * progress, not a curator.
+ *
+ * The dashboard's half of spec 022 — someone is handed an address and a
+ * password (FR-081) — so that sign-in.spec.ts can type them in rather than
+ * having the session handed to it.
+ */
+export async function newAccount(): Promise<Credentials & { id: string }> {
+  const user = await createUser()
+  return { id: user.id, email: user.email, password: user.password }
+}
+
 /** The card's stored schedule, for assertions the interface cannot make. */
 export async function cardState(
   cardId: string,
+  learnerId?: string,
 ): Promise<{ due: Date; scheduledDays: number; clamped: boolean; lastGrade: number | null }> {
   const { rows } = await db().query<{
     due: Date
     scheduled_days: number
     clamped: boolean
     last_grade: number | null
-  }>(`select due, scheduled_days, clamped, last_grade from card_states where card_id = $1`, [
-    cardId,
-  ])
+  }>(
+    `select due, scheduled_days, clamped, last_grade from card_states
+     where card_id = $1 and ($2::uuid is null or learner_id = $2)`,
+    [cardId, learnerId ?? null],
+  )
   if (rows.length === 0) throw new Error(`no card_states row for ${cardId}`)
+  // One row per learner per card now, so an unqualified read is only
+  // unambiguous while one learner has studied the card.
+  if (rows.length > 1) throw new Error(`several learners have a row for ${cardId}; name one`)
   return {
     due: rows[0].due,
     scheduledDays: rows[0].scheduled_days,
@@ -326,18 +420,19 @@ export async function cardState(
 }
 
 /**
- * A subject's exam date as `YYYY-MM-DD`, or null.
+ * A subject's exam date as `YYYY-MM-DD`, or null. One date per subject, shared
+ * by everyone (FR-093).
  *
  * node-postgres turns a DATE into a Date at local midnight, and formatting
  * that through toISOString shifts the day for anyone west of UTC — so the
  * parts are read locally instead.
  */
-export async function examDateFor(learnerId: string, subject: string): Promise<string | null> {
+export async function examDateFor(subject: string): Promise<string | null> {
   const { rows } = await db().query<{ exam_date: Date | string | null }>(
-    `select exam_date from subjects where learner_id = $1 and name = $2`,
-    [learnerId, subject],
+    `select exam_date from subjects where name = $1`,
+    [subject],
   )
-  if (rows.length === 0) throw new Error(`no subject named ${subject} for this learner`)
+  if (rows.length === 0) throw new Error(`no subject named ${subject} in the deck`)
 
   const value = rows[0].exam_date
   if (value === null) return null
@@ -356,22 +451,35 @@ export async function examDateFor(learnerId: string, subject: string): Promise<s
  * `fsrs_card` and `updated_at` included, rather than only the four fields a
  * test thought to name.
  */
-export async function cardStateSnapshot(cardId: string): Promise<string> {
+export async function cardStateSnapshot(cardId: string, learnerId?: string): Promise<string> {
   const { rows } = await db().query<{ row: string }>(
-    `select row_to_json(card_states)::text as row from card_states where card_id = $1`,
-    [cardId],
+    `select row_to_json(card_states)::text as row from card_states
+     where card_id = $1 and ($2::uuid is null or learner_id = $2)`,
+    [cardId, learnerId ?? null],
   )
   if (rows.length === 0) throw new Error(`no card_states row for ${cardId}`)
+  if (rows.length > 1) throw new Error(`several learners have a row for ${cardId}; name one`)
   return rows[0].row
 }
 
-export async function cardFlags(cardId: string): Promise<{ suspended: boolean; flagged: boolean }> {
+/**
+ * Whether this learner has set the card aside or flagged it.
+ *
+ * Read from their own scheduling row rather than from the card: the card is
+ * shared and holds no flags at all (FR-089). A card they have never been
+ * scheduled has no row, and neither flag is set on it.
+ */
+export async function cardFlags(
+  cardId: string,
+  learnerId?: string,
+): Promise<{ suspended: boolean; flagged: boolean }> {
   const { rows } = await db().query<{ suspended: boolean; flagged: boolean }>(
-    `select suspended, flagged from cards where id = $1`,
-    [cardId],
+    `select suspended, flagged from card_states
+     where card_id = $1 and ($2::uuid is null or learner_id = $2)`,
+    [cardId, learnerId ?? null],
   )
-  if (rows.length === 0) throw new Error(`no card ${cardId}`)
-  return rows[0]
+  if (rows.length > 1) throw new Error(`several learners have a row for ${cardId}; name one`)
+  return rows[0] ?? { suspended: false, flagged: false }
 }
 
 export async function timezoneFor(learnerId: string): Promise<string | null> {
@@ -382,15 +490,18 @@ export async function timezoneFor(learnerId: string): Promise<string | null> {
   return rows.length === 0 ? null : rows[0].timezone
 }
 
-export async function cardCount(learnerId: string): Promise<number> {
-  const { rows } = await db().query<{ count: string }>(
-    `select count(*)::text as count from cards where learner_id = $1`,
-    [learnerId],
-  )
+/** Cards in the deck. There is one deck, so this takes no learner. */
+export async function cardCount(): Promise<number> {
+  const { rows } = await db().query<{ count: string }>(`select count(*)::text as count from cards`)
   return Number(rows[0].count)
 }
 
-/** Cards that have a scheduling state. Should always equal cardCount. */
+/**
+ * Cards this learner has a scheduling row for.
+ *
+ * Equal to `cardCount()` for the learner who imported the deck, and zero for
+ * one who has never studied: a missing row means unseen (FR-087).
+ */
 export async function cardStateCount(learnerId: string): Promise<number> {
   const { rows } = await db().query<{ count: string }>(
     `select count(*)::text as count from card_states where learner_id = $1`,

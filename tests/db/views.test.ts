@@ -31,7 +31,7 @@ afterAll(async () => {
 
 describe('card_confidence', () => {
   it('counts a card confident at a 21-day interval when the last answer held', async () => {
-    const deck = await seedDeck(learnerId, { examDate: null, cardCount: 3 })
+    const deck = await seedDeck({ examDate: null, cardCount: 3 })
     const [atThreshold, justBelow, lapsed] = deck.cardIds
 
     await setCardState(learnerId, atThreshold, {
@@ -64,7 +64,7 @@ describe('card_confidence', () => {
   })
 
   it('treats an unseen card as not confident', async () => {
-    const deck = await seedDeck(learnerId, { examDate: null, cardCount: 1 })
+    const deck = await seedDeck({ examDate: null, cardCount: 1 })
     await asLearner(learnerId, async (client) => {
       const { rows } = await client.query(
         `select is_confident from card_confidence where card_id = $1`,
@@ -78,7 +78,7 @@ describe('card_confidence', () => {
 
 describe('card_coverage', () => {
   it('counts a card covered after one successful scheduled review', async () => {
-    const deck = await seedDeck(learnerId, { examDate: '2026-12-14', cardCount: 4 })
+    const deck = await seedDeck({ examDate: '2026-12-14', cardCount: 4 })
     const [good, easy, failed, drilled] = deck.cardIds
 
     await addReview(learnerId, good, {
@@ -118,7 +118,7 @@ describe('card_coverage', () => {
   })
 
   it('lists every card, so uncovered cards can be counted', async () => {
-    const deck = await seedDeck(learnerId, { examDate: null, cardCount: 2 })
+    const deck = await seedDeck({ examDate: null, cardCount: 2 })
     await asLearner(learnerId, async (client) => {
       const { rows } = await client.query(
         `select card_id from card_coverage where card_id = any($1::uuid[])`,
@@ -131,7 +131,7 @@ describe('card_coverage', () => {
 
 describe('daily_activity', () => {
   it('groups reviews by midnight in the learner timezone', async () => {
-    const deck = await seedDeck(learnerId, { examDate: null, cardCount: 1 })
+    const deck = await seedDeck({ examDate: null, cardCount: 1 })
     const card = deck.cardIds[0]
 
     // 23:30 UTC on 20 June is 00:30 on 21 June in London (BST), so this
@@ -158,7 +158,7 @@ describe('daily_activity', () => {
   })
 
   it('counts drills separately, so cramming cannot sustain a streak', async () => {
-    const deck = await seedDeck(learnerId, { examDate: null, cardCount: 1 })
+    const deck = await seedDeck({ examDate: null, cardCount: 1 })
     await addReview(learnerId, deck.cardIds[0], {
       grade: 3,
       mode: 'drill',

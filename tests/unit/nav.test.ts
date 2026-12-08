@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { NAV_ITEMS, isCurrent, showsNav } from '@/lib/nav/items'
+import { NAV_ITEMS, isCurrent, navItemsFor, showsNav } from '@/lib/nav/items'
 
 describe('NAV_ITEMS', () => {
   it('starts at Home, which is the way out of a session', () => {
@@ -23,6 +23,27 @@ describe('NAV_ITEMS', () => {
   })
 })
 
+describe('navItemsFor', () => {
+  it('gives a curator the whole bar', () => {
+    expect(navItemsFor({ curator: true })).toEqual(NAV_ITEMS)
+  })
+
+  it('leaves Import out for everyone else', () => {
+    // Importing writes the shared deck, so it is a curator's screen (FR-090).
+    // A link to it in the one bar every screen carries would be a locked door.
+    const items = navItemsFor({ curator: false }).map((item) => item.href)
+    expect(items).not.toContain('/import')
+    expect(items).toEqual(['/', '/readiness', '/study/drill', '/settings'])
+  })
+
+  it('leaves every other destination reachable', () => {
+    // Nothing else is curation, so nothing else may quietly disappear with it.
+    const items = navItemsFor({ curator: false })
+    expect(items).toHaveLength(NAV_ITEMS.length - 1)
+    expect(items[0]).toEqual({ href: '/', label: 'Home' })
+  })
+})
+
 describe('showsNav', () => {
   it('shows the bar on every signed-in screen, a session included', () => {
     for (const path of ['/', '/study', '/study/drill', '/readiness', '/import', '/settings']) {
@@ -36,7 +57,7 @@ describe('showsNav', () => {
 
   it('hides it where every link would bounce back to sign-in', () => {
     expect(showsNav('/sign-in')).toBe(false)
-    expect(showsNav('/auth/callback')).toBe(false)
+    expect(showsNav('/auth/sign-out')).toBe(false)
   })
 
   it('hides it offline, where no navigation can be served', () => {

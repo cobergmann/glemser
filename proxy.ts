@@ -22,7 +22,8 @@ import { safeRedirectTarget } from '@/lib/auth/redirect-target'
 /** Paths reachable without a session. */
 const PUBLIC_PATHS = [
   '/sign-in',
-  '/auth/callback',
+  // Sign-out only. There is no OAuth callback any more: the password grant
+  // runs in a Server Action on /sign-in and never leaves the origin.
   '/auth/sign-out',
   // The service worker precaches this at install time, before anyone has
   // signed in. Redirected, it would cache the sign-in page as the offline

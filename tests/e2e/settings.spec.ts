@@ -17,31 +17,27 @@ test.afterAll(async () => {
 })
 
 test('an exam date can be set on a subject that already exists', async ({ page, context }) => {
-  const learner = await signedInLearner(context, [
-    { name: 'Algorithmics', examDate: null, cards: [CARD] },
-  ])
+  await signedInLearner(context, [{ name: 'Algorithmics', examDate: null, cards: [CARD] }])
 
-  expect(await examDateFor(learner.id, 'Algorithmics')).toBeNull()
+  expect(await examDateFor('Algorithmics')).toBeNull()
 
   await page.goto('/settings')
   await page.getByLabel('Exam date for Algorithmics').fill('2027-05-12')
   await page.getByTestId('subject-Algorithmics').getByRole('button', { name: 'Save' }).click()
 
   await expect(page.getByTestId('subject-Algorithmics').getByTestId('saved')).toBeVisible()
-  expect(await examDateFor(learner.id, 'Algorithmics')).toBe('2027-05-12')
+  expect(await examDateFor('Algorithmics')).toBe('2027-05-12')
 })
 
 test('an exam date can be changed and cleared', async ({ page, context }) => {
-  const learner = await signedInLearner(context, [
-    { name: 'Programming', examDate: '2026-12-14', cards: [CARD] },
-  ])
+  await signedInLearner(context, [{ name: 'Programming', examDate: '2026-12-14', cards: [CARD] }])
 
   await page.goto('/settings')
 
   await page.getByLabel('Exam date for Programming').fill('2026-12-15')
   await page.getByTestId('subject-Programming').getByRole('button', { name: 'Save' }).click()
   await expect(page.getByTestId('subject-Programming').getByTestId('saved')).toBeVisible()
-  expect(await examDateFor(learner.id, 'Programming')).toBe('2026-12-15')
+  expect(await examDateFor('Programming')).toBe('2026-12-15')
 
   // Not the "Saved" badge here — it is still showing from the save above, so
   // it would pass before the clear had happened. The button disappearing is
@@ -49,7 +45,7 @@ test('an exam date can be changed and cleared', async ({ page, context }) => {
   const clear = page.getByTestId('subject-Programming').getByRole('button', { name: 'Clear' })
   await clear.click()
   await expect(clear).toBeHidden()
-  expect(await examDateFor(learner.id, 'Programming')).toBeNull()
+  expect(await examDateFor('Programming')).toBeNull()
 })
 
 test('the timezone can be changed, and is stored for a learner who had no row', async ({

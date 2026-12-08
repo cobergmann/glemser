@@ -85,7 +85,7 @@ test('the bar is absent where every link in it would fail', async ({ page }) => 
   // link straight back, and offline is served from a cache the service worker
   // never fills with navigations.
   await page.goto('/sign-in')
-  await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible()
+  await expect(page.getByTestId('sign-in-form')).toBeVisible()
   await expect(page.getByTestId('main-nav')).toHaveCount(0)
 
   await page.goto('/offline')

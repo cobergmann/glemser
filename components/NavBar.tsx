@@ -19,14 +19,15 @@
  *
  * A client component for one reason: `usePathname`. The root layout does not
  * re-render on a client-side navigation, but this does, so the current item
- * keeps up with the route.
+ * keeps up with the route. Which items there are cannot change during a
+ * session, so they are handed in by the layout rather than fetched here.
  */
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { NAV_ITEMS, isCurrent, showsNav } from '@/lib/nav/items'
+import { isCurrent, showsNav, type NavItem } from '@/lib/nav/items'
 
-export function NavBar() {
+export function NavBar({ items }: { items: readonly NavItem[] }) {
   const pathname = usePathname()
 
   if (!showsNav(pathname)) return null
@@ -38,7 +39,7 @@ export function NavBar() {
       className="sticky top-0 z-10 border-b border-black/10 bg-background pt-[env(safe-area-inset-top)] dark:border-white/15"
     >
       <ul className="mx-auto flex max-w-xl items-stretch px-2">
-        {NAV_ITEMS.map((item) => {
+        {items.map((item) => {
           const current = isCurrent(item.href, pathname)
           return (
             <li key={item.href}>

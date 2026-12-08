@@ -327,8 +327,19 @@ the grades given.
   it safe, since every account sees only its own deck, and an account that signs up from
   outside gets an empty one. The sign-in screen still offers no form but Google.
 
+  _Superseded 2026-12-08_ by FR-080. The interface now offers an address and a password and
+  nothing else, and Google is gone from it: a Google round-trip cannot be handed to someone
+  being introduced to the application. The accounts Google created still work — their
+  addresses are in `auth.users` already and a password is set in the dashboard.
+
 - **FR-035**: System MUST scope all cards, scheduling state, history and progress to the
   signed-in account, with no cross-account visibility.
+
+  _Superseded 2026-12-08_ by FR-085 and FR-086. Cards are now one deck that every account
+  reads, written only by a curator; the scoping this requirement asked for holds in full for
+  scheduling state, history, suspensions, flags and every figure derived from them. See
+  `specs/022-accounts-and-shared-deck/spec.md`.
+
 - **FR-036**: System MUST keep a single deck state shared across the learner's devices.
 - **FR-037**: System MUST be installable to a phone home screen and resume signed in.
 - **FR-038**: Users MUST be able to export their cards and full review history.

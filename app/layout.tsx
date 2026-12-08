@@ -2,6 +2,8 @@ import type { Metadata, Viewport } from 'next'
 import type { ReactNode } from 'react'
 import { NavBar } from '@/components/NavBar'
 import { RegisterServiceWorker } from '@/components/RegisterServiceWorker'
+import { isCurator } from '@/lib/auth/curator'
+import { navItemsFor } from '@/lib/nav/items'
 import './globals.css'
 
 export const metadata: Metadata = {
@@ -27,7 +29,17 @@ export const viewport: Viewport = {
   themeColor: '#0a0a0a',
 }
 
-export default function RootLayout({ children }: { children: ReactNode }) {
+/**
+ * The one thing this layout reads is which items the bar should carry, because
+ * Import is a curator's screen (FR-092). That is presentation and nothing else:
+ * the auth boundary is still `requireLearner()` next to the data in each page,
+ * for the reasons lib/auth/session.ts gives, and the deck's own policies are
+ * what refuse a write. A signed-out request costs no query — `isCurator()`
+ * answers false from the session alone.
+ */
+export default async function RootLayout({ children }: { children: ReactNode }) {
+  const items = navItemsFor({ curator: await isCurator() })
+
   return (
     <html lang="en">
       {/* A column, so the page below the bar can grow to fill what is left of
@@ -35,7 +47,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           for the same reason: a full-height page plus a bar above it would be
           taller than the screen and scroll for no reason. */}
       <body className="flex min-h-dvh flex-col antialiased">
-        <NavBar />
+        <NavBar items={items} />
         {children}
         <RegisterServiceWorker />
       </body>
