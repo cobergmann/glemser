@@ -26,9 +26,9 @@ test.afterAll(async () => {
 })
 
 test('a session can be left by a button, not only by a swipe', async ({ page, context }) => {
-  await signedInLearner(context, DECK)
+  const learner = await signedInLearner(context, DECK)
 
-  await page.goto('/study')
+  await page.goto(`/study/${learner.subjects[0].subjectId}`)
   await expect(page.getByText('Nav one')).toBeVisible()
 
   const nav = page.getByRole('navigation', { name: 'Main' })
@@ -37,13 +37,21 @@ test('a session can be left by a button, not only by a swipe', async ({ page, co
   await nav.getByRole('link', { name: 'Home' }).click()
 
   await expect(page).toHaveURL('/')
-  await expect(page.getByTestId('due-count')).toBeVisible()
+  await expect(page.getByTestId('subject-link')).toBeVisible()
 })
 
 test('the bar is on every screen a signed-in learner can reach', async ({ page, context }) => {
-  await signedInLearner(context, DECK)
+  const learner = await signedInLearner(context, DECK)
 
-  for (const path of ['/', '/study', '/study/drill', '/readiness', '/import', '/settings']) {
+  // A session is a subject now, so there is one study route and it is scoped
+  // (FR-136). `/study` and `/study/drill` are both gone.
+  for (const path of [
+    '/',
+    `/study/${learner.subjects[0].subjectId}`,
+    '/readiness',
+    '/import',
+    '/settings',
+  ]) {
     await page.goto(path)
     await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible()
   }
@@ -110,7 +118,7 @@ test('a grade given before an unflushed exit still lands', async ({ page, contex
     await route.continue()
   })
 
-  await page.goto('/study')
+  await page.goto(`/study/${learner.subjects[0].subjectId}`)
   await page.getByRole('button', { name: 'Show answer' }).click()
   await page.getByRole('button', { name: 'Good' }).click()
 
@@ -126,8 +134,8 @@ test('the bar works installed: in scope, inside the safe area, thumb-sized', asy
   page,
   context,
 }) => {
-  await signedInLearner(context, DECK)
-  await page.goto('/study')
+  const learner = await signedInLearner(context, DECK)
+  await page.goto(`/study/${learner.subjects[0].subjectId}`)
 
   // `env(safe-area-inset-*)` is zero unless the viewport covers the whole
   // screen, and iOS draws a standalone window's status bar over the page.
@@ -151,7 +159,7 @@ test('the bar works installed: in scope, inside the safe area, thumb-sized', asy
     expect(box?.height ?? 0).toBeGreaterThanOrEqual(44)
   }
 
-  // All five fit the narrowest phone worth caring about, with nothing to
+  // All of them fit the narrowest phone worth caring about, with nothing to
   // scroll sideways for.
   await page.setViewportSize({ width: 375, height: 667 })
   await expect(nav.getByRole('link', { name: 'Settings' })).toBeVisible()

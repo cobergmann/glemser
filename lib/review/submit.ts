@@ -10,15 +10,21 @@
  * This mirrors lib/import/persist.ts, which the seed command and the import
  * screen share for the same reason — one orchestration, several transports.
  *
- * Both session modes come through here as well. A scheduled review advances
- * the card; a drill is written to history and changes nothing (FR-030). That
- * difference is expressed as the presence or absence of a `state` to persist,
- * not as a flag the store is trusted to honour.
+ * Every grade is a scheduled review since spec 023. The drill — logged but
+ * forbidden to advance the card (FR-030) — is gone, and with it the `standing`
+ * schedule that existed only so a drill could report the schedule it had not
+ * changed. A pile session grades cards for real (FR-138), so there is one path
+ * through this file and no mode to branch on.
+ *
+ * `mode` stays on the event because the column stays on the row: the drill
+ * reviews already in history remain valid and the derived views keep filtering
+ * them out of coverage, which is how Principle VI's "migration, never a reset"
+ * reads here.
  */
 
-import { Grades, reviewCard, type Grade, type StoredFsrsCard } from '@/lib/scheduler/scheduler'
+import { reviewCard, type Grade, type StoredFsrsCard } from '@/lib/scheduler/scheduler'
 
-export type SessionMode = 'scheduled' | 'drill'
+export type SessionMode = 'scheduled'
 
 /** Minted on the device, one per grading event. See contracts/server-actions.md. */
 export type GradeEvent = {
@@ -43,19 +49,6 @@ export type CardForReview = {
   fsrsCard: StoredFsrsCard
   examDate: string | null
   timeZone: string
-  /**
-   * Where the card already stands. A scheduled review replaces this; a drill
-   * reports it back unchanged, which is the only honest answer when the drill
-   * is forbidden to move it (FR-030).
-   */
-  standing: StandingSchedule
-}
-
-/** The stored schedule, as `card_states` holds it. */
-export type StandingSchedule = {
-  dueAt: string
-  scheduledDays: number
-  clamped: boolean
 }
 
 /** What a scheduled review advances `card_states` to. */
@@ -73,15 +66,8 @@ export type PersistInput = {
   event: GradeEvent
   /** The event's own time, after the clock-skew check below. */
   reviewedAt: Date
-  /**
-   * Null for a drill, and null is the whole of FR-030: the store is handed no
-   * new schedule, so there is no `card_states` write for it to make. A flag
-   * saying "don't write" would leave the values sitting there, one forgotten
-   * branch away from being written anyway.
-   */
-  state: StateAdvance | null
-  /** Null for a drill, which produces no interval to log one for. */
-  revlog: Record<string, unknown> | null
+  state: StateAdvance
+  revlog: Record<string, unknown>
   result: GradeResult
 }
 
@@ -149,24 +135,6 @@ export async function submitGradeWith({
   }
 
   const reviewedAt = clampReviewedAt(event.reviewedAt, now)
-
-  // A drill is logged and nothing else (FR-030). FSRS is not consulted at
-  // all: a drill has no interval to compute, and computing one anyway — then
-  // discarding it — is how the schedule eventually gets written by mistake.
-  if (event.mode === 'drill') {
-    const result: GradeResult = {
-      cardId: event.cardId,
-      nextDueAt: card.standing.dueAt,
-      scheduledDays: card.standing.scheduledDays,
-      clamped: card.standing.clamped,
-      // FR-018 is about the session, and a drill is a session.
-      repeatInSession: event.grade === Grades.Again,
-    }
-
-    await store.persist({ event, reviewedAt, state: null, revlog: null, result })
-
-    return { ok: true, result, alreadyApplied: false }
-  }
 
   const reviewed = await reviewCard({
     fsrsCard: card.fsrsCard,

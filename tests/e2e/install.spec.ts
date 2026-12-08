@@ -36,8 +36,8 @@ test('the manifest is served and describes an installable, standalone app', asyn
   }
 
   expect(manifest.display).toBe('standalone')
-  // The entry screen, not /study: opening straight into a card would skip
-  // the due count, which is what says whether a session is worth starting.
+  // The entry screen: a session is a subject (FR-136), so there is no single
+  // study route to open into, and the list of subjects is the choice.
   expect(manifest.start_url).toBe('/')
   expect(manifest.icons.map((icon) => icon.sizes)).toContain('512x512')
   expect(manifest.icons.some((icon) => icon.purpose === 'maskable')).toBe(true)
@@ -66,7 +66,7 @@ test('T048: the worker activates and the session survives a relaunch', async ({
   await signedInLearner(context, [{ name: 'Programming', examDate: null, cards: CARDS }])
 
   await page.goto('/')
-  await expect(page.getByText('2 cards due')).toBeVisible()
+  await expect(page.getByTestId('subject-due')).toHaveText('2 cards due today')
 
   const active = await page.evaluate(async () => {
     const registration = await navigator.serviceWorker.ready
@@ -77,19 +77,24 @@ test('T048: the worker activates and the session survives a relaunch', async ({
   // A standalone launch is a fresh load of start_url with the worker already
   // installed. The session lives in cookies, so it should still be there.
   await page.goto('/')
-  await expect(page.getByText('2 cards due')).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Study' })).toBeVisible()
+  await expect(page.getByTestId('subject-due')).toHaveText('2 cards due today')
+  // The way into a session is the subject itself (FR-136). There is no Study
+  // link on the entry screen any more, and no global due total above it.
+  await expect(page.getByTestId('subject-link')).toContainText('Programming')
 })
 
 test('the worker caches static assets and nothing belonging to a learner', async ({
   page,
   context,
 }) => {
-  await signedInLearner(context, [{ name: 'Programming', examDate: null, cards: CARDS }])
+  const learner = await signedInLearner(context, [
+    { name: 'Programming', examDate: null, cards: CARDS },
+  ])
+  const session = `/study/${learner.subjects[0].subjectId}`
 
   await page.goto('/')
   await page.evaluate(() => navigator.serviceWorker.ready)
-  await page.goto('/study')
+  await page.goto(session)
   await page.waitForLoadState('networkidle')
 
   const cached = await page.evaluate(async () => {
@@ -117,7 +122,7 @@ test('the worker caches static assets and nothing belonging to a learner', async
   // An allow-list, asserted as one: anything else in there is a bug, and the
   // failure message should say exactly what leaked.
   expect(paths.filter((path) => !allowed.includes(path))).toEqual([])
-  expect(paths).not.toContain('/study')
+  expect(paths).not.toContain(session)
   expect(paths.some((path) => path.startsWith('/api/'))).toBe(false)
 })
 
@@ -130,7 +135,7 @@ test('T049: a card graded on one device is no longer due on another', async ({
     { name: 'Programming', examDate: null, cards: CARDS },
   ])
 
-  await page.goto('/study')
+  await page.goto(`/study/${learner.subjects[0].subjectId}`)
   await page.getByRole('button', { name: 'Show answer' }).click()
   await page.getByRole('button', { name: 'Good' }).click()
   await expect(page.getByTestId('unsaved-count')).toBeHidden()
@@ -141,13 +146,10 @@ test('T049: a card graded on one device is no longer due on another', async ({
     await signInAs(phone, learner.credentials)
     const phonePage = await phone.newPage()
 
+    // The due count is per subject now, and it is where the other device's
+    // grade shows up: one of the two is no longer due anywhere.
     await phonePage.goto('/')
-    await expect(phonePage.getByText('1 card due')).toBeVisible()
-
-    await phonePage.goto('/study')
-    await expect(phonePage.getByText('1 of 1')).toBeVisible()
-    // The card graded on the laptop is the one that is gone.
-    await expect(phonePage.getByText('Second question')).toBeVisible()
+    await expect(phonePage.getByTestId('subject-due')).toHaveText('1 card due today')
   } finally {
     await phone.close()
   }

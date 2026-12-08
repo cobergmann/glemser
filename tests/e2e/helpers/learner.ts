@@ -205,8 +205,8 @@ async function seedDeck(learnerId: string, specs: SubjectSpec[]): Promise<Seeded
       const subjectId = subject.rows[0].id
 
       // Chapters are created on demand, so a fixture that never mentions one
-      // still gets 'Chapter one' and the specs written before drilling keep
-      // asserting on exactly the text they always did.
+      // still gets 'Chapter one' and the specs that assert on that text keep
+      // working without naming a chapter.
       const chapterIds = new Map<string, string>()
 
       async function chapterFor(name: string): Promise<string> {
@@ -231,8 +231,9 @@ async function seedDeck(learnerId: string, specs: SubjectSpec[]): Promise<Seeded
              (external_id, subject_id, chapter_id, question, answer)
            values ($1, $2, $3, $4, $5) returning id`,
           [
-            // Deterministic and ascending in fixture order, so a drill's deck
-            // ordering is something a test can assert on.
+            // Deterministic and ascending in fixture order, and a subject
+            // session is ordered by it (orderSubjectQueue), so the order a
+            // test writes its cards in is the order it will meet them.
             externalIdFor(index),
             subjectId,
             chapterId,
@@ -441,25 +442,6 @@ export async function examDateFor(subject: string): Promise<string | null> {
   const month = String(value.getMonth() + 1).padStart(2, '0')
   const day = String(value.getDate()).padStart(2, '0')
   return `${value.getFullYear()}-${month}-${day}`
-}
-
-/**
- * The entire `card_states` row as JSON text.
- *
- * FR-030 says a drill leaves the scheduling state alone, and "alone" is worth
- * checking literally: comparing two snapshots catches a change to any column,
- * `fsrs_card` and `updated_at` included, rather than only the four fields a
- * test thought to name.
- */
-export async function cardStateSnapshot(cardId: string, learnerId?: string): Promise<string> {
-  const { rows } = await db().query<{ row: string }>(
-    `select row_to_json(card_states)::text as row from card_states
-     where card_id = $1 and ($2::uuid is null or learner_id = $2)`,
-    [cardId, learnerId ?? null],
-  )
-  if (rows.length === 0) throw new Error(`no card_states row for ${cardId}`)
-  if (rows.length > 1) throw new Error(`several learners have a row for ${cardId}; name one`)
-  return rows[0].row
 }
 
 /**

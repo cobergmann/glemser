@@ -48,9 +48,6 @@ async function aCard(examDate: string | null = '2026-12-14'): Promise<CardForRev
     fsrsCard: await newCardState(new Date('2026-11-19T09:00:00.000Z')),
     examDate,
     timeZone: 'Europe/London',
-    // Where the card stands before this review. A scheduled grade replaces it;
-    // only a drill reads it back, which tests/unit/drill.test.ts covers.
-    standing: { dueAt: NOW.toISOString(), scheduledDays: 0, clamped: false },
   }
 }
 
@@ -178,13 +175,13 @@ describe('submitGradeWith', () => {
     expect(store.writes).toHaveLength(0)
   })
 
-  it('writes an advance for a scheduled review, which is what a drill must not do', async () => {
+  it('writes the advance to card_states, which is the whole of a scheduled review', async () => {
     const store = new FakeStore(await aCard())
 
     await submitGradeWith({ store, event: anEvent(), now: NOW })
 
-    // The mirror of the drill assertion in tests/unit/drill.test.ts: the two
-    // modes differ by whether `state` is there at all, so each file says so.
+    // There is one kind of review since spec 023, and an advance is what makes
+    // it one: a write with no `state` would be the retired drill.
     expect(store.writes[0].state).not.toBeNull()
     expect(store.writes[0].revlog).not.toBeNull()
   })

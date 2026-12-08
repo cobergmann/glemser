@@ -87,6 +87,11 @@ questions at a glance: how much is cleared, how much lies ahead.
 
 ## Development Workflow
 
+- **Branch before editing.** Work moves to its own `NNN-slug` branch before the first
+  file is changed, specs included. People and agent sessions work this repository at the
+  same time, and a second piece of work committed onto someone else's branch mixes two
+  features into one review and leaves neither of them revertible on its own. Check which
+  branch you are on before the first edit, not after it.
 - **Spec first.** No implementation code is written before `spec.md`, `plan.md` and
   `tasks.md` exist for the feature and all `[NEEDS CLARIFICATION]` markers blocking that
   work are resolved.
@@ -111,6 +116,9 @@ removed rather than documented.
 
 ### Amendments
 
+- **2.1.0 (2026-12-08)** — Branch before editing. Two sessions edited the repository on
+  `022-accounts-and-shared-deck` at once, and one session's work landed under the other's
+  branch. The rule was habit until it failed; it is now written down.
 - **2.0.0 (2026-12-08)** — Several learners, one deck. The application was written for one
   learner, which made Google the only sign-in method and made every row that learner's
   property. Both had to change at once to let other people onto the same exams: identity
@@ -118,4 +126,4 @@ removed rather than documented.
   carrying `learner_id` so that progress alone is gated. Supersedes FR-034 and FR-035 of
   spec 001; specified in `specs/022-accounts-and-shared-deck/`.
 
-**Version**: 2.0.0 | **Ratified**: 2026-11-13 | **Last Amended**: 2026-12-08
+**Version**: 2.1.0 | **Ratified**: 2026-11-13 | **Last Amended**: 2026-12-08

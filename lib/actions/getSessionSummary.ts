@@ -3,8 +3,9 @@
 /**
  * The end-of-session summary (FR-043, T056).
  *
- * Three figures and a comparison: how many cards were reviewed, how many were
- * recalled, and how the subjects touched moved towards being ready.
+ * The figures a finished session may honestly claim (FR-135): how many cards
+ * were reviewed, how many were recalled, which pile each card finished in, how
+ * many passes it took, and how the subjects touched moved towards being ready.
  *
  * Reviewed and accuracy are read back from `reviews` rather than counted on
  * the device. The session screen knows how many grades it collected, but a
@@ -33,6 +34,7 @@ import { createClient } from '@/lib/supabase/server'
 import { getReadiness } from '@/lib/actions/getReadiness'
 import {
   accuracy,
+  pileOutcome,
   readinessMovement,
   type ReadinessMovement,
   type SubjectConfidence,
@@ -45,6 +47,12 @@ export type SessionSummary = {
   reviewed: number
   /** Share graded Good or Easy, or null when nothing is stored yet. */
   accuracy: number | null
+  /** Passes the session ran. An arrangement the runner owns; see below. */
+  passes: number
+  /** Cards whose last stored grade of this session cleared them. */
+  cleared: number
+  /** Cards still going again, which open the next session (FR-133). */
+  carried: number
   subjectsTouched: string[]
   readinessDelta: ReadinessMovement[]
 }
@@ -55,8 +63,17 @@ const MAX_IDS = 500
 /** PostgREST takes the filter in the URL, so the ids go in survivable batches. */
 const BATCH = 80
 
+/**
+ * `passes` is the one figure that comes from the device rather than the
+ * database, and it is the only one that can: a pass is an arrangement the
+ * runner made, and nothing in `reviews` records where one ended. Cleared and
+ * carried are *not* taken on trust — they are derived below from the grades
+ * the database actually stored, so a grade still sitting in the buffer cannot
+ * inflate them.
+ */
 const input = z.object({
-  mode: z.enum(['scheduled', 'drill']),
+  mode: z.literal('scheduled'),
+  passes: z.number().int().min(0).max(MAX_IDS).default(0),
   clientReviewIds: z.array(z.uuid()).max(MAX_IDS),
   before: z
     .array(
@@ -72,7 +89,7 @@ const input = z.object({
 
 export type SessionSummaryInput = z.input<typeof input>
 
-type ReviewRow = { card_id: string; grade: number }
+type ReviewRow = { card_id: string; grade: number; reviewed_at: string }
 type CardRow = { id: string; subject_id: string; subjects: { name: string } }
 
 function batches<T>(items: readonly T[]): T[][] {
@@ -86,12 +103,15 @@ function batches<T>(items: readonly T[]): T[][] {
 export async function getSessionSummary(request: SessionSummaryInput): Promise<SessionSummary> {
   await requireLearner()
 
-  const { mode, clientReviewIds, before } = input.parse(request)
+  const { mode, passes, clientReviewIds, before } = input.parse(request)
 
   const empty: SessionSummary = {
     mode,
     reviewed: 0,
     accuracy: null,
+    passes,
+    cleared: 0,
+    carried: 0,
     subjectsTouched: [],
     readinessDelta: [],
   }
@@ -105,7 +125,7 @@ export async function getSessionSummary(request: SessionSummaryInput): Promise<S
   for (const batch of batches(clientReviewIds)) {
     const { data, error } = await supabase
       .from('reviews')
-      .select('card_id, grade')
+      .select('card_id, grade, reviewed_at')
       .in('client_review_id', batch)
     if (error) throw new Error(error.message)
     reviews.push(...((data ?? []) as unknown as ReviewRow[]))
@@ -129,19 +149,27 @@ export async function getSessionSummary(request: SessionSummaryInput): Promise<S
     (left, right) => left.localeCompare(right),
   )
 
+  // Sorted here rather than in the query: the ids go to PostgREST in batches,
+  // so no single response can order the whole session. Which pile a card
+  // finished in is decided by its *last* grade, and that needs one ordering
+  // over all of them.
+  const inOrder = [...reviews].sort((left, right) =>
+    left.reviewed_at < right.reviewed_at ? -1 : left.reviewed_at > right.reviewed_at ? 1 : 0,
+  )
+  const piles = pileOutcome(
+    inOrder.map((review) => ({ cardId: review.card_id, grade: review.grade as 1 | 2 | 3 | 4 })),
+  )
+
   const summary: SessionSummary = {
     mode,
     reviewed: reviews.length,
     accuracy: accuracy(reviews.map((review) => review.grade)),
+    passes,
+    cleared: piles.cleared,
+    carried: piles.carried,
     subjectsTouched,
     readinessDelta: [],
   }
-
-  // A drill writes history and nothing else (FR-030), so it cannot have moved
-  // readiness. Reading readiness here anyway would credit the drill with any
-  // scheduled review that happened meanwhile — on another device, or earlier
-  // today — which is the overstatement this summary exists to avoid.
-  if (mode === 'drill') return summary
 
   const after: SubjectConfidence[] = (await getReadiness()).map((subject) => ({
     subjectId: subject.subjectId,

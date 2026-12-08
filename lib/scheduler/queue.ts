@@ -5,8 +5,9 @@
  * priority, and it follows the constitution's first principle — the nearest
  * exam wins (FR-016, FR-017).
  *
- * A drill queue is a different question with a different answer, and it lives
- * here beside the due queue so neither can quietly borrow the other's rules.
+ * A subject queue is a different question with a different answer, and it
+ * lives here beside the due queue so neither can quietly borrow the other's
+ * rules.
  */
 
 import { endOfLocalDay, localDay } from '@/lib/day'
@@ -87,40 +88,38 @@ export function orderDueQueue(
   })
 }
 
-export type DrillCard = QueueCard & {
+export type SubjectCard = QueueCard & {
   chapterId: string
-  /** For ordering only: a chapter drill should read in the chapter's order. */
+  /** For ordering only: a pass should read in the chapter's order. */
   chapter: string
   /** The CSV's own id, which is the order the cards were written in. */
   externalId: number
-  /** From `card_confidence`, the one definition of confident (FR-023). */
-  confident: boolean
 }
 
-export type DrillScope = {
+export type SubjectScope = {
   subjectId: string
   chapterId?: string
-  notConfidentOnly?: boolean
 }
 
 /**
- * Every unsuspended card in scope, due or not (FR-029).
+ * Every unsuspended card in the subject, due or not: the opening pass.
  *
  * Deck order — chapter, then the id the CSV gave the card — rather than
- * anything cleverer. A drill is the learner reading a chapter through two days
- * before the exam, and priority ordering would scatter related cards for no
- * gain: they are going to see all of them in one sitting anyway. Suspended
- * cards stay out, exactly as they do in the due queue (FR-008).
+ * anything cleverer. The learner is going to see all of them in this sitting,
+ * and priority ordering would scatter related cards for no gain. What happens
+ * to the cards after they are graded is lib/scheduler/piles.ts's business, not
+ * this file's: here the question is only which cards are in, and in what order
+ * they are first met. Suspended cards stay out, exactly as they do in the due
+ * queue (FR-008).
  */
-export function orderDrillQueue(
-  cards: readonly DrillCard[],
-  { subjectId, chapterId, notConfidentOnly = false }: DrillScope,
-): DrillCard[] {
+export function orderSubjectQueue(
+  cards: readonly SubjectCard[],
+  { subjectId, chapterId }: SubjectScope,
+): SubjectCard[] {
   const inScope = cards.filter((card) => {
     if (card.suspended) return false
     if (card.subjectId !== subjectId) return false
     if (chapterId && card.chapterId !== chapterId) return false
-    if (notConfidentOnly && card.confident) return false
     return true
   })
 

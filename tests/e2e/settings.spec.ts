@@ -78,7 +78,7 @@ test('a suspended card is listed and can be put back in the queue', async ({ pag
   const suspended = learner.subjects[0].cards[0]
 
   // Not in the session while suspended.
-  await page.goto('/study')
+  await page.goto(`/study/${learner.subjects[0].subjectId}`)
   await expect(page.getByText('1 of 1')).toBeVisible()
   await expect(page.getByText('Ordinary question')).toBeVisible()
 
@@ -93,7 +93,7 @@ test('a suspended card is listed and can be put back in the queue', async ({ pag
   expect(await cardFlags(suspended.cardId)).toEqual({ suspended: false, flagged: false })
 
   // And back it comes.
-  await page.goto('/study')
+  await page.goto(`/study/${learner.subjects[0].subjectId}`)
   await expect(page.getByText('1 of 2')).toBeVisible()
 })
 

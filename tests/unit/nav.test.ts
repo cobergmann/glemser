@@ -13,13 +13,7 @@ describe('NAV_ITEMS', () => {
   })
 
   it('reaches every top-level page, so no screen is a dead end', () => {
-    expect(NAV_ITEMS.map((item) => item.href)).toEqual([
-      '/',
-      '/readiness',
-      '/study/drill',
-      '/import',
-      '/settings',
-    ])
+    expect(NAV_ITEMS.map((item) => item.href)).toEqual(['/', '/readiness', '/import', '/settings'])
   })
 })
 
@@ -33,7 +27,7 @@ describe('navItemsFor', () => {
     // A link to it in the one bar every screen carries would be a locked door.
     const items = navItemsFor({ curator: false }).map((item) => item.href)
     expect(items).not.toContain('/import')
-    expect(items).toEqual(['/', '/readiness', '/study/drill', '/settings'])
+    expect(items).toEqual(['/', '/readiness', '/settings'])
   })
 
   it('leaves every other destination reachable', () => {
@@ -46,7 +40,7 @@ describe('navItemsFor', () => {
 
 describe('showsNav', () => {
   it('shows the bar on every signed-in screen, a session included', () => {
-    for (const path of ['/', '/study', '/study/drill', '/readiness', '/import', '/settings']) {
+    for (const path of ['/', '/study', '/readiness', '/import', '/settings']) {
       expect(showsNav(path)).toBe(true)
     }
   })
@@ -89,9 +83,11 @@ describe('isCurrent', () => {
     expect(NAV_ITEMS.filter((item) => isCurrent(item.href, '/study'))).toEqual([])
   })
 
-  it('marks Drill during a drill, and not from /study alone', () => {
-    expect(isCurrent('/study/drill', '/study/drill')).toBe(true)
-    expect(isCurrent('/study/drill', '/study')).toBe(false)
+  it('marks nothing during a subject session either', () => {
+    // `/study/<id>` is a session, not a destination: the bar is how a learner
+    // leaves it, so no item should light up as though they had arrived.
+    const id = '7a2d3e4f-0000-4000-8000-000000000001'
+    expect(NAV_ITEMS.filter((item) => isCurrent(item.href, `/study/${id}`))).toEqual([])
   })
 
   it('does not match a sibling whose path merely starts the same way', () => {

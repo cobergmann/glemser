@@ -13,10 +13,11 @@
  * because which item is current is the only logic worth testing and it should
  * not need a browser to test it.
  *
- * There is deliberately no Study item. The entry screen is what says whether
- * a session is worth starting, and a nav link straight into a card would skip
- * the due count — the same reason `start_url` is `/` and not `/study`
- * (app/manifest.ts). Study is one tap from Home, which is in the bar.
+ * There is deliberately no Study item. A session is a subject (FR-136), so
+ * there is no single study destination to link to: the entry screen is the
+ * list of subjects, and choosing one is the session. That is the same reason
+ * `start_url` is `/` (app/manifest.ts). Study is one tap from Home, which is
+ * in the bar.
  */
 
 export type NavItem = {
@@ -26,14 +27,15 @@ export type NavItem = {
 
 /**
  * Every page a learner can reach on purpose, in the order they are met: the
- * day's work, how it is going, cramming, feeding the deck, the dates it all
- * hangs on. Five fits one row at 375px, which is the narrowest phone worth
- * caring about; a sixth would not, and nothing here is worth a menu.
+ * subjects, how it is going, feeding the deck, the dates it all hangs on.
+ *
+ * Drill is gone with FR-029: it was the only per-subject session on offer and
+ * it was forbidden to move anything, so hours in it reported nothing achieved.
+ * Studying a subject is now what Home is for, which is already in the bar.
  */
 export const NAV_ITEMS: readonly NavItem[] = [
   { href: '/', label: 'Home' },
   { href: '/readiness', label: 'Readiness' },
-  { href: '/study/drill', label: 'Drill' },
   { href: '/import', label: 'Import' },
   { href: '/settings', label: 'Settings' },
 ]

@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { requireLearner } from '@/lib/auth/session'
 import { getEntryState } from '@/lib/actions/getEntryState'
-import { TargetRing } from '@/components/TargetRing'
+import { StackMeter } from '@/components/StackMeter'
 import { StreakBadge } from '@/components/StreakBadge'
 
 export default async function Home() {
@@ -9,9 +9,7 @@ export default async function Home() {
   // than relying on the layout or on proxy.ts.
   await requireLearner()
 
-  const { dueCount, dailyTarget, reviewedToday, streakDays, streakCountsToday, nextExam } =
-    await getEntryState()
-  const clear = dueCount === 0
+  const { subjects, streakDays, streakCountsToday, nextExam } = await getEntryState()
 
   return (
     <main className="mx-auto flex grow max-w-xl flex-col justify-center gap-6 px-4">
@@ -24,42 +22,63 @@ export default async function Home() {
         )}
       </div>
 
-      {clear ? (
-        // An empty screen is the one thing the all-clear state must not be
-        // (FR-028). Drilling is the offer the spec makes here, and it is an
-        // offer rather than more review: nothing is due, so the only honest
-        // thing left to do is cram ahead of schedule.
-        <div className="flex flex-col gap-3">
-          <p className="text-lg">You are clear for today.</p>
-          <p className="text-sm opacity-70">
-            Nothing is due. You can drill a chapter ahead of schedule instead — it changes no
-            schedules.
-          </p>
-          <Link
-            href="/study/drill"
-            className="flex min-h-12 items-center justify-center rounded-lg border border-black/15 px-4 text-sm font-medium dark:border-white/20"
-          >
-            Drill a chapter
-          </Link>
-        </div>
+      {/*
+       * A session is a subject (FR-136). The list is in `getReadiness`'s order —
+       * nearest exam first — so the subject that matters most is the first
+       * thing under the thumb and one tap from a card, which is what
+       * Principle II's one tap means once there are four subjects to choose
+       * between. Choosing one is not configuration; it is the only decision
+       * there is, and the old global queue took it silently.
+       */}
+      {subjects.length === 0 ? (
+        <p className="text-sm opacity-70">
+          No cards yet.{' '}
+          <Link href="/import" className="underline underline-offset-4">
+            Import a CSV
+          </Link>{' '}
+          to get started.
+        </p>
       ) : (
-        <div className="flex flex-col gap-3">
-          <p className="text-lg" data-testid="due-count">
-            {dueCount === 1 ? '1 card due' : `${dueCount} cards due`}
-          </p>
-          <Link
-            href="/study"
-            className="flex min-h-12 items-center justify-center rounded-lg border border-black/15 px-4 text-sm font-medium dark:border-white/20"
-          >
-            Study
-          </Link>
-        </div>
+        <ul className="flex flex-col gap-3" aria-label="Subjects">
+          {subjects.map((subject) => (
+            <li key={subject.subjectId}>
+              <Link
+                href={`/study/${encodeURIComponent(subject.subjectId)}`}
+                className="flex flex-col gap-2 rounded-lg border border-black/15 px-4 py-3 dark:border-white/20"
+                data-testid="subject-link"
+              >
+                <span className="flex items-baseline justify-between gap-3">
+                  <span className="text-sm font-medium">{subject.subject}</span>
+                  <span className="text-xs opacity-50">
+                    {subject.examined
+                      ? 'examined'
+                      : subject.daysLeft === null
+                        ? 'no date yet'
+                        : subject.daysLeft === 1
+                          ? '1 day'
+                          : `${subject.daysLeft} days`}
+                  </span>
+                </span>
+                <StackMeter confident={subject.confident} total={subject.total} />
+                {/* Due is what the scheduler has ready today. A pile session
+                    takes the whole subject, so this is information for
+                    choosing between subjects and never a cap on the session. */}
+                {subject.due > 0 && (
+                  <span className="text-xs opacity-60" data-testid="subject-due">
+                    {subject.due === 1 ? '1 card due today' : `${subject.due} cards due today`}
+                  </span>
+                )}
+              </Link>
+            </li>
+          ))}
+        </ul>
       )}
 
-      {/* The whole of the motivation layer: what today asks for, and how many
-          days in a row have been studied. FR-046 rules out everything else. */}
-      <section aria-label="Today" className="flex flex-col gap-4">
-        <TargetRing reviewed={reviewedToday} target={dailyTarget} />
+      {/* The whole of the motivation layer now: how many days in a row have
+          been studied. The daily target went with FR-042 — the pile bar inside
+          a session is the feedback it was standing in for. FR-046 rules out
+          everything else. */}
+      <section aria-label="Today">
         <StreakBadge days={streakDays} countsToday={streakCountsToday} />
       </section>
 
@@ -67,13 +86,6 @@ export default async function Home() {
         <Link href="/readiness" className="text-sm underline underline-offset-4 opacity-70">
           How ready am I?
         </Link>
-        {/* FR-029 is not conditional on the queue being empty: cramming a
-            chapter is something the learner may want with work still due. */}
-        {!clear && (
-          <Link href="/study/drill" className="text-sm underline underline-offset-4 opacity-70">
-            Drill a chapter
-          </Link>
-        )}
         <Link href="/import" className="text-sm underline underline-offset-4 opacity-70">
           Import this week&rsquo;s cards
         </Link>

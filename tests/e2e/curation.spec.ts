@@ -48,8 +48,10 @@ test('a newcomer is offered the whole deck, set-aside cards included', async ({
   const card = curator.subjects[0].cards[1]
 
   // The curator has set one card aside, so two of the three are theirs to do.
+  // Counted per subject now: a session is a subject (FR-136), so the entry
+  // screen has no single total to show.
   await page.goto('/')
-  await expect(page.getByTestId('due-count')).toHaveText('2 cards due')
+  await expect(page.getByTestId('subject-due')).toHaveText('2 cards due today')
 
   const other = await browser.newContext()
   const newcomerPage = await other.newPage()
@@ -59,7 +61,7 @@ test('a newcomer is offered the whole deck, set-aside cards included', async ({
   // imported before this account existed is simply unseen by it (FR-086,
   // FR-087).
   await newcomerPage.goto('/')
-  await expect(newcomerPage.getByTestId('due-count')).toHaveText('3 cards due')
+  await expect(newcomerPage.getByTestId('subject-due')).toHaveText('3 cards due today')
 
   expect(await cardFlags(card.cardId, curator.id)).toEqual({ suspended: true, flagged: false })
   expect(await cardFlags(card.cardId, newcomer.id)).toEqual({ suspended: false, flagged: false })

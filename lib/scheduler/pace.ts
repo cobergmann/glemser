@@ -4,7 +4,11 @@
  *
  * These figures are the honest ones the constitution's fifth principle
  * requires: they are derived from the deck and the calendar, and a shortfall is
- * reported rather than smoothed away (FR-025, FR-026, FR-042).
+ * reported rather than smoothed away (FR-025, FR-026).
+ *
+ * The daily target that used to live here went with FR-042. The required pace
+ * did not, and must not: Principle I makes "whether the current pace is enough,
+ * stated in cards per day" non-negotiable, and `/readiness` is where it is said.
  */
 
 import { calendarDaysBetween, localDay } from '@/lib/day'
@@ -53,24 +57,4 @@ export function subjectPace(
     requiredPace,
     shortfall: requiredPace > PRACTICAL_DAILY_CEILING,
   }
-}
-
-/**
- * Today's target: the day's scheduled work, plus the share of still-unseen
- * cards each upcoming exam needs if it is to be covered in time.
- *
- * `scheduledToday` is the whole day's review load — what has been done today
- * as well as what is still outstanding — not merely what is left. A target
- * computed from the outstanding cards alone would shrink with every card
- * answered, and a goal that retreats as it is approached is no goal at all.
- */
-export function dailyTarget(
-  scheduledToday: number,
-  subjects: readonly SubjectPaceInput[],
-  options: PaceOptions,
-): number {
-  return subjects.reduce(
-    (total, subject) => total + (subjectPace(subject, options).requiredPace ?? 0),
-    scheduledToday,
-  )
 }
