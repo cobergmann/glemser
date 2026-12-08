@@ -175,7 +175,13 @@ enable_refresh_token_rotation = true
 # Requires enable_refresh_token_rotation = true.
 refresh_token_reuse_interval = 10
 # Allow/disallow new user signups to your project. Existing users can still sign in.
-enable_signup = true
+#
+# Closed, as production is. The application offers no registration (FR-081) and
+# accounts are created out of band; leaving the endpoint open behind an absent
+# form would hand the shared deck to anyone who found it. Nothing local needs
+# it: the seed writes `auth.users` directly, and the end-to-end suite creates
+# its learners with the service role, which this does not gate.
+enable_signup = false
 # Allow/disallow anonymous sign-ins to your project.
 enable_anonymous_sign_ins = false
 # Allow/disallow testing manual linking of accounts
@@ -457,34 +463,37 @@ project_id = "ehyeethtcpikypcrgzmh"
 
 [remotes.production.auth]
 site_url = "https://glemser.vercel.app"
-# Both forms are needed: the bare origin, and `/**` because the callback
-# carries a `next` query string.
+# No registration: accounts are made in the dashboard and handed over
+# (FR-081). The application offers no sign-up form, and this closes the
+# endpoint behind it.
+enable_signup = false
+# Kept for the links in Supabase's own mails. There is no OAuth callback to
+# allow any more: signing in is a password grant on the application's own
+# origin (spec 022), so nothing here has to match a redirect.
 additional_redirect_urls = [
   "http://localhost:3000/**",
   "https://glemser.vercel.app/",
   "https://glemser.vercel.app/**",
 ]
 
-# Email sign-in, enabled at the service on 2026-11-15 so a test account can
-# reach the deployment; the interface still offers only Google. See the FR-034
-# amendment in specs/001-exam-driven-flashcards/spec.md.
+# Email and password is now the only way in (FR-080), so this block is the
+# provider the application depends on rather than a back door kept for a test
+# account. Enabled at the service on 2026-11-15; the interface caught up with
+# it in spec 022, which removed Google.
 #
-# Stated here because the hosted values must survive a push, and the direction
-# of that risk has flipped: this block previously read `enabled = false`, so a
-# push would now have switched email sign-in back off. Checked against the live
-# project rather than assumed — the password grant returns `invalid_credentials`,
-# which is the provider answering.
+# Stated here because the hosted values must survive a push: this block once
+# read `enabled = false`, so a push would have switched sign-in off for
+# everybody.
 #
-# `enable_confirmations` is pinned because the local default is off. Pushing
-# that would let an open registration in without confirming an address, which
-# is a wider door than the one actually chosen.
+# `enable_confirmations` stays on, though registration is closed and a
+# dashboard-created account is confirmed on the spot. It costs nothing and it
+# is the safer end of the setting; the local default is off.
 [remotes.production.auth.email]
 enabled = true
 enable_confirmations = true
 # The rest are pinned to the live values so a push to auth.email is a no-op.
-# They read as cosmetic, but with registration open the local defaults are the
-# weaker end of each: an email a second rather than one a minute, and a
-# six-digit code rather than eight.
+# They read as cosmetic, but each local default is the weaker end: an email a
+# second rather than one a minute, and a six-digit code rather than eight.
 double_confirm_changes = false
 max_frequency = "1m0s"
 otp_length = 8

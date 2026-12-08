@@ -12,6 +12,7 @@
 
 import { refresh } from 'next/cache'
 import { requireLearner } from '@/lib/auth/session'
+import { isCurator } from '@/lib/auth/curator'
 import { createClient } from '@/lib/supabase/server'
 import { createImportStore } from '@/lib/import/supabase-store'
 import { runImport, type ImportReport } from '@/lib/import/persist'
@@ -27,6 +28,17 @@ export type ImportOutcome = { ok: true; report: ImportReport } | { ok: false; re
 
 export async function importCsv(form: FormData): Promise<ImportOutcome> {
   const learner = await requireLearner()
+
+  // The deck is shared, so an import is a change to everyone's cards. Both
+  // `import_cards` and the policy on `cards` refuse a non-curator as well —
+  // this is the sentence the learner sees rather than the enforcement
+  // (FR-090, FR-092).
+  if (!(await isCurator())) {
+    return {
+      ok: false,
+      reason: 'Only the deck curator can import cards. Nothing was changed.',
+    }
+  }
 
   const file = form.get('file')
   if (!(file instanceof File) || file.size === 0) {

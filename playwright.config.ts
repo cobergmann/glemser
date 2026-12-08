@@ -11,13 +11,22 @@ import { localStack } from './tests/e2e/helpers/local-stack'
  *   - it listens on its own port and `reuseExistingServer` is off, so a
  *     `pnpm dev` already running against the hosted project is never adopted
  *     by a test run. That mistake would be silent and would write real data.
+ *
+ * One test at a time. Since spec 022 there is one deck for everybody: subject
+ * names are unique across it and the entry screen counts every card in it, so
+ * a fixture cannot write its subjects beside another test's and then assert on
+ * a total. `seedDeck` empties the deck before writing, which two tests at once
+ * would do to each other mid-assertion. The suite is a couple of minutes
+ * either way, and a shared fixture that is honest about being shared is worth
+ * more than the parallelism.
  */
 const E2E_PORT = 3100
 const stack = localStack()
 
 export default defineConfig({
   testDir: './tests/e2e',
-  fullyParallel: true,
+  fullyParallel: false,
+  workers: 1,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? 'github' : 'list',

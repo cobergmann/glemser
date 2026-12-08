@@ -7,9 +7,11 @@
  * path — `lib/import/persist.ts` holds the rules, and neither store repeats
  * them.
  *
- * Reads need no learner id: RLS scopes them to the session. Inserts must
- * supply `learner_id` because the column has no default, and the `with check`
- * on each policy is what stops a wrong value being written.
+ * Since spec 022 the deck carries no learner at all: subjects, chapters and
+ * cards are one deck, and the policies on them authorise the write by asking
+ * whether the caller curates rather than by checking a column. The learner id
+ * is still needed for the batch, which records who imported what, and for the
+ * scheduling rows `import_cards` writes for the importer.
  */
 
 import 'server-only'
@@ -68,7 +70,7 @@ export function createImportStore(supabase: SupabaseClient, learnerId: string): 
 
       const inserted = await supabase
         .from('subjects')
-        .insert({ learner_id: learnerId, name })
+        .insert({ name })
         .select('id, exam_date')
         .single<{ id: string; exam_date: string | null }>()
 
@@ -106,7 +108,7 @@ export function createImportStore(supabase: SupabaseClient, learnerId: string): 
 
       const inserted = await supabase
         .from('chapters')
-        .insert({ learner_id: learnerId, subject_id: subjectId, name })
+        .insert({ subject_id: subjectId, name })
         .select('id')
         .single<{ id: string }>()
 

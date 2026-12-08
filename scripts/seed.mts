@@ -69,26 +69,43 @@ function assertLocal(connectionString: string): void {
   }
 }
 
-/** Finds the learner by email, or creates them with their settings row. */
+/**
+ * Finds the learner by email, or creates them with their settings row — and
+ * either way makes them a deck curator, because the import below writes the
+ * shared deck and the policies on it refuse anyone else (FR-090).
+ *
+ * The curator row is written here, before the connection switches to the
+ * learner's own role: `deck_curators` has no insert policy at all, which is
+ * what stops an account granting itself curation (FR-091). A seed running as
+ * the database owner is the development equivalent of the dashboard.
+ */
 async function ensureLearner(client: PoolClient, email: string, timezone: string): Promise<string> {
   const found = await client.query<{ id: string }>(`select id from auth.users where email = $1`, [
     email,
   ])
-  if (found.rows.length > 0) return found.rows[0].id
 
-  const created = await client.query<{ id: string }>(
-    `insert into auth.users (id, instance_id, aud, role, email)
-     values (gen_random_uuid(), '00000000-0000-0000-0000-000000000000',
-             'authenticated', 'authenticated', $1)
-     returning id`,
-    [email],
-  )
+  const created =
+    found.rows.length > 0
+      ? found
+      : await client.query<{ id: string }>(
+          `insert into auth.users (id, instance_id, aud, role, email)
+           values (gen_random_uuid(), '00000000-0000-0000-0000-000000000000',
+                   'authenticated', 'authenticated', $1)
+           returning id`,
+          [email],
+        )
+
   const learnerId = created.rows[0].id
 
   await client.query(
     `insert into learner_settings (learner_id, timezone) values ($1, $2)
      on conflict (learner_id) do nothing`,
     [learnerId, timezone],
+  )
+
+  await client.query(
+    `insert into deck_curators (learner_id) values ($1) on conflict (learner_id) do nothing`,
+    [learnerId],
   )
 
   return learnerId
@@ -113,17 +130,16 @@ function postgresStore(client: PoolClient, learnerId: string): ImportStore {
         created: boolean
       }>(
         `with inserted as (
-           insert into subjects (learner_id, name) values ($1, $2)
-           on conflict (learner_id, name) do nothing
+           insert into subjects (name) values ($1)
+           on conflict (name) do nothing
            returning id, exam_date
          )
          select id, exam_date, true as created from inserted
          union all
-         select id, exam_date, false as created from subjects
-           where learner_id = $1 and name = $2
+         select id, exam_date, false as created from subjects where name = $1
          order by created desc
          limit 1`,
-        [learnerId, name],
+        [name],
       )
       const row = rows[0]
       return { id: row.id, created: row.created, hasExamDate: row.exam_date !== null }
@@ -132,16 +148,16 @@ function postgresStore(client: PoolClient, learnerId: string): ImportStore {
     async ensureChapter(subjectId: string, name: string) {
       const { rows } = await client.query<{ id: string }>(
         `with inserted as (
-           insert into chapters (learner_id, subject_id, name) values ($1, $2, $3)
+           insert into chapters (subject_id, name) values ($1, $2)
            on conflict (subject_id, name) do nothing
            returning id
          )
          select id, true as created from inserted
          union all
-         select id, false as created from chapters where subject_id = $2 and name = $3
+         select id, false as created from chapters where subject_id = $1 and name = $2
          order by created desc
          limit 1`,
-        [learnerId, subjectId, name],
+        [subjectId, name],
       )
       return { id: rows[0].id }
     },
@@ -162,11 +178,12 @@ function postgresStore(client: PoolClient, learnerId: string): ImportStore {
     },
 
     async insertCards(rows: readonly NewCardRow[]) {
+      // The card carries no learner: it is the deck's, and only a curator may
+      // write it. The scheduling rows below are the seeded learner's own.
       const values: unknown[] = []
       const tuples = rows.map((row, index) => {
-        const at = index * 7
+        const at = index * 6
         values.push(
-          learnerId,
           row.externalId,
           row.subjectId,
           row.chapterId,
@@ -174,12 +191,12 @@ function postgresStore(client: PoolClient, learnerId: string): ImportStore {
           row.answer,
           row.importBatchId,
         )
-        return `($${at + 1}, $${at + 2}, $${at + 3}, $${at + 4}, $${at + 5}, $${at + 6}, $${at + 7})`
+        return `($${at + 1}, $${at + 2}, $${at + 3}, $${at + 4}, $${at + 5}, $${at + 6})`
       })
 
       const inserted = await client.query<{ id: string; external_id: string }>(
         `insert into cards
-           (learner_id, external_id, subject_id, chapter_id, question, answer, import_batch_id)
+           (external_id, subject_id, chapter_id, question, answer, import_batch_id)
          values ${tuples.join(', ')}
          returning id, external_id`,
         values,

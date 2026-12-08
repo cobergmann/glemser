@@ -11,6 +11,7 @@
  */
 
 import { requireLearner } from '@/lib/auth/session'
+import { isCurator } from '@/lib/auth/curator'
 import { createClient } from '@/lib/supabase/server'
 import { learnerTimeZone } from '@/lib/review/store'
 import { selectAllRows } from '@/lib/supabase/page'
@@ -36,15 +37,25 @@ export type Settings = {
   timeZones: string[]
   subjects: SubjectSetting[]
   cards: FlaggedCard[]
+  /**
+   * Whether this learner may move an exam date. The dates belong to the shared
+   * subjects, so they are one date for everyone (FR-093) — the screen says so
+   * either way rather than offering a control that would be refused.
+   */
+  curator: boolean
 }
 
-type RawCard = {
-  id: string
-  question: string
+/**
+ * Read from `card_states` rather than from `cards`: the flags are the
+ * signed-in learner's own since the deck became shared (FR-086), and RLS
+ * scopes this table to them. The card comes along as an inner embed, which
+ * also means a card with no row for this learner — never set aside, never
+ * flagged — cannot appear here at all.
+ */
+type RawFlagged = {
   suspended: boolean
   flagged: boolean
-  subjects: { name: string }
-  chapters: { name: string }
+  cards: { id: string; question: string; subjects: { name: string }; chapters: { name: string } }
 }
 
 export async function getSettings(): Promise<Settings> {
@@ -53,7 +64,8 @@ export async function getSettings(): Promise<Settings> {
   const { supabase } = await createClient()
   const timeZone = await learnerTimeZone(supabase)
 
-  const [subjects, cards] = await Promise.all([
+  const [curator, subjects, cards] = await Promise.all([
+    isCurator(),
     selectAllRows<{ id: string; name: string; exam_date: string | null }>((from, to) =>
       supabase
         .from('subjects')
@@ -61,18 +73,22 @@ export async function getSettings(): Promise<Settings> {
         .order('name', { ascending: true })
         .range(from, to),
     ),
-    selectAllRows<RawCard>((from, to) =>
+    selectAllRows<RawFlagged>((from, to) =>
       supabase
-        .from('cards')
-        .select('id, question, suspended, flagged, subjects!inner(name), chapters!inner(name)')
+        .from('card_states')
+        .select(
+          'suspended, flagged,' +
+            ' cards!inner(id, question, subjects!inner(name), chapters!inner(name))',
+        )
         .or('suspended.eq.true,flagged.eq.true')
-        .order('id', { ascending: true })
+        .order('card_id', { ascending: true })
         .range(from, to),
     ),
   ])
 
   return {
     timeZone,
+    curator,
     // Sorted, because an unsorted list of four hundred zones is a wall.
     timeZones: [...Intl.supportedValuesOf('timeZone')].sort(),
     subjects: subjects.map((row) => ({
@@ -81,10 +97,10 @@ export async function getSettings(): Promise<Settings> {
       examDate: row.exam_date,
     })),
     cards: cards.map((row) => ({
-      cardId: row.id,
-      question: row.question,
-      subject: row.subjects.name,
-      chapter: row.chapters.name,
+      cardId: row.cards.id,
+      question: row.cards.question,
+      subject: row.cards.subjects.name,
+      chapter: row.cards.chapters.name,
       suspended: row.suspended,
       flagged: row.flagged,
     })),

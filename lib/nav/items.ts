@@ -52,6 +52,23 @@ export function showsNav(pathname: string): boolean {
   return !WITHOUT_NAV.some((path) => pathname === path || pathname.startsWith(`${path}/`))
 }
 
+/** Items only a deck curator has any use for (FR-092, spec 022). */
+const CURATOR_ONLY: readonly string[] = ['/import']
+
+/**
+ * The bar for this learner.
+ *
+ * Import writes the shared deck, so only a curator can do anything there
+ * (FR-090). Leaving the link in for everyone else would put a locked door in
+ * the one bar every screen carries; the page behind it still explains itself
+ * to anyone who arrives by URL, because this is presentation and not the
+ * enforcement.
+ */
+export function navItemsFor({ curator }: { curator: boolean }): readonly NavItem[] {
+  if (curator) return NAV_ITEMS
+  return NAV_ITEMS.filter((item) => !CURATOR_ONLY.includes(item.href))
+}
+
 /**
  * Whether an item is the page being looked at.
  *

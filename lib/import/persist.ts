@@ -15,7 +15,7 @@
 
 import { planImportFromCsv } from '@/lib/import/apply'
 import type { RowRejection } from '@/lib/import/parse'
-import { newCardState, type StoredFsrsCard } from '@/lib/scheduler/scheduler'
+import { dueOf, newCardState, type StoredFsrsCard } from '@/lib/scheduler/scheduler'
 
 /** The shape contracts/server-actions.md fixes for `importCsv`. */
 export type ImportReport = {
@@ -67,17 +67,6 @@ export type ImportStore = {
 }
 
 export type RunImportResult = { ok: true; report: ImportReport } | { ok: false; reason: string }
-
-/**
- * `due` comes off the FSRS card rather than being computed again here. The card
- * is a Date before it goes through JSON and a string after, so both are read.
- */
-function dueFrom(card: StoredFsrsCard, fallback: Date): string {
-  const value = card.dueAt
-  if (value instanceof Date) return value.toISOString()
-  if (typeof value === 'string') return value
-  return fallback.toISOString()
-}
 
 export async function runImport({
   store,
@@ -146,7 +135,9 @@ export async function runImport({
       answer: card.answer,
       importBatchId: batch.id,
       fsrsCard,
-      due: dueFrom(fsrsCard, now),
+      // Off the FSRS card rather than computed again here, so the column and
+      // the stored card cannot disagree.
+      due: dueOf(fsrsCard, now),
     })
   }
 

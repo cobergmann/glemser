@@ -2,12 +2,15 @@
  * T060 — export (FR-038, User Story 6's close-out).
  *
  * The thing worth testing end to end is not the shape of the JSON, which
- * `tests/unit/export.test.ts` pins down, but that the route returns the signed
- * in learner's whole deck and history as a download, and nobody else's.
+ * `tests/unit/export.test.ts` pins down, but that the route returns the shared
+ * deck as the signed-in learner stands in it, and nobody else's standing.
+ *
+ * Since spec 022 that is the whole of what an export is: the cards are
+ * everyone's, the schedule and the history in it are one account's (FR-094).
  */
 
 import { expect, test } from '@playwright/test'
-import { closeDb, signInAs, signedInLearner } from './helpers/learner'
+import { closeDb, signInAs, signedInLearner, signedInNewcomer } from './helpers/learner'
 import { localDay } from '@/lib/day'
 
 test.afterAll(async () => {
@@ -74,37 +77,45 @@ test('the export carries every card and its review history', async ({ page, cont
   expect(suspended.reviews).toEqual([])
 })
 
-test('the export holds one learner and not the other', async ({ page, context, browser }) => {
+test('two accounts export the same cards and only their own history', async ({
+  page,
+  context,
+  browser,
+}) => {
   await signedInLearner(context, DECK)
 
+  // A newcomer against the deck that is already there: every card unseen, no
+  // history, nothing of the first account's (FR-087).
   const other = await browser.newContext()
-  const otherLearner = await signedInLearner(other, [
-    {
-      name: 'Algorithmics',
-      examDate: null,
-      cards: [{ question: 'Someone else card', answer: 'Not mine.' }],
-    },
-  ])
+  const newcomer = await signedInNewcomer(other)
 
   const mine = await (await page.request.get('/api/export')).json()
-  expect(mine.cards.map((card: { question: string }) => card.question)).not.toContain(
-    'Someone else card',
-  )
-  expect(mine.subjects.map((subject: { name: string }) => subject.name)).not.toContain(
-    'Algorithmics',
-  )
-
   const theirPage = await other.newPage()
   const theirs = await (await theirPage.request.get('/api/export')).json()
-  expect(theirs.counts.cards).toBe(1)
-  expect(theirs.cards[0].question).toBe('Someone else card')
 
-  // The same account on a second device exports the same deck.
+  // The same deck, card for card.
+  expect(theirs.counts.cards).toBe(mine.counts.cards)
+  expect(theirs.cards.map((card: { id: number }) => card.id)).toEqual(
+    mine.cards.map((card: { id: number }) => card.id),
+  )
+  expect(theirs.subjects).toEqual(mine.subjects)
+
+  // The history and the schedule are not shared, and neither are the flags.
+  expect(mine.counts.reviews).toBe(1)
+  expect(theirs.counts.reviews).toBe(0)
+  expect(theirs.cards.every((card: { schedule: unknown }) => card.schedule === null)).toBe(true)
+  expect(theirs.cards.every((card: { suspended: boolean }) => !card.suspended)).toBe(true)
+
+  const suspendedForMe = mine.cards.find((card: { suspended: boolean }) => card.suspended)
+  expect(suspendedForMe.question).toBe('What is a stack frame?')
+
+  // The same account on a second device exports the same thing.
   const secondDevice = await browser.newContext()
-  await signInAs(secondDevice, otherLearner.credentials)
+  await signInAs(secondDevice, newcomer.credentials)
   const secondPage = await secondDevice.newPage()
   const again = await (await secondPage.request.get('/api/export')).json()
-  expect(again.counts.cards).toBe(1)
+  expect(again.counts.cards).toBe(theirs.counts.cards)
+  expect(again.counts.reviews).toBe(0)
 
   await other.close()
   await secondDevice.close()

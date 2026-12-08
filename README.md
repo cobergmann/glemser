@@ -18,6 +18,15 @@ exam. The schema and its RLS policies, the scheduler core, the CSV import and th
 sign-in screen and its database now holds the full schema, but no signed-in session has been run
 against it — treat the hosted side as unverified rather than confirmed.
 
+Several people can use it, over **one deck**. That is the whole of
+[`specs/022-accounts-and-shared-deck/`](specs/022-accounts-and-shared-deck/), and it came with a
+constitution amendment (2.0.0) because the application had been written for one learner. Content
+is shared and progress is personal: subjects, chapters and cards belong to the deck, which only
+a curator may write, while each account's schedule, history, suspensions, flags, streak and
+figures are its own and are visible to nobody else. Signing in is an address and a password —
+Google is gone — and accounts are made in the Supabase dashboard, not by a form. See
+[Accounts, and signing in](#accounts-and-signing-in).
+
 Grades are buffered on the device and flushed in the background, so a session continues
 through a tunnel and nothing is lost when the page is closed. The weekly CSV is imported from
 `/import`, which reports every row as added, skipped or rejected and asks for an exam date for
@@ -67,6 +76,14 @@ running or keep their data out of the RSC payload. `proxy.ts` redirects signed-o
 before a page renders, but that is an optimistic check and a session refresh — not the
 boundary. Next's own guidance is that proxy must not be used as an authorization solution.
 
+Two things sit beside it. [`lib/auth/sign-in.ts`](lib/auth/sign-in.ts) is a Server Action: the
+password never passes through application JavaScript, the session cookies land on a real
+response, and the form works with scripting disabled. There is no OAuth callback any more.
+[`lib/auth/curator.ts`](lib/auth/curator.ts) answers whether this learner may write the deck —
+presentation only, so a screen can explain an absent control; the policies on the deck's tables
+are what refuse the write. `app/layout.tsx` reads it, for the one purpose of leaving Import out
+of the navigation bar; that is not the boundary moving.
+
 ## Prerequisites
 
 - Node.js 24, as recorded in `.nvmrc`. `ts-fsrs` v6 needs 24 or newer, and the Vercel project
@@ -98,33 +115,62 @@ throw a named error if one is missing.
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | The anon key. Safe in the browser, because RLS gates every table |
 | `NEXT_PUBLIC_SITE_URL`          | Playwright's `baseURL`, and nothing else — see below             |
 
-`NEXT_PUBLIC_SITE_URL` does **not** build the OAuth redirect. The sign-in button derives that
-from `window.location.origin`, so the callback always matches the origin the browser is on;
-which origins are accepted is Supabase's redirect allow-list, not this variable.
+`NEXT_PUBLIC_SITE_URL` is read by Playwright and by nothing else. Signing in is a password
+grant in a Server Action on this origin, so there is no redirect to build and no allow-list to
+keep in step with it.
 
 There is deliberately no service-role key. Every operation runs as the signed-in learner so
 that Row Level Security is the single enforcement point — a service-role key in the
 application would bypass the policies the constitution requires.
 
-### Google sign-in
+### Accounts, and signing in
 
-The interface offers Google and nothing else. Setting it up is four steps in two dashboards:
+The interface offers one form: an email address and a password. There is no provider to choose,
+no registration and no password reset — a form that created accounts would hand the shared deck
+to anyone who found the URL. Accounts are made by hand and given out, which is what spec 022
+asks for.
 
-1. In Google Cloud, create an OAuth 2.0 **Web** client.
-2. Give it one authorised redirect URI: `https://<project-ref>.supabase.co/auth/v1/callback`.
-   The callback belongs to Supabase, not to this application.
-3. In Supabase, Authentication → Providers → Google: paste the client ID and secret, and
-   disable every other provider.
-4. Authentication → URL Configuration → Redirect URLs: add `http://localhost:3000/**` and the
-   production origin. Without the second one a learner completes the Google round-trip and is
-   then bounced to whatever `site_url` says.
+Three settings in the Supabase dashboard, under Authentication:
 
-The client ID and secret live in the Supabase dashboard, not in `supabase/config.toml`. They
-are credentials, and the file is committed.
+1. **Providers → Email**: enabled. Leave "Confirm email" on — a user created in the dashboard
+   with "Auto Confirm User" ticked is confirmed on the spot, so there is nothing to gain by
+   weakening it. One created _without_ that tick cannot sign in until the address is confirmed.
+2. **Providers**: every other provider disabled, Google included.
+3. **Sign Ups**: "Allow new users to sign up" **off**. The application offers no sign-up form,
+   and this is what closes the endpoint behind it. `supabase/config.toml` pins it off for the
+   hosted project and for the local stack, so a `config push` cannot reopen it.
 
-Email sign-in may be left enabled if you need a test account that can reach the deployed
-application; the interface never offers it. The spec's FR-034 amendment explains why this is
-not simply "Google only".
+**To add someone**: Authentication → Users → Add user, with an address and a password, "Auto
+confirm user" ticked. Give them the two. They sign in, the application creates their settings
+row on that first sign-in, and the whole deck is offered to them as unseen.
+
+**A forgotten password** is reset in the same place. The sign-in screen says to ask rather than
+offering a flow.
+
+**The account that used to sign in with Google** keeps everything. Its address is already in
+`auth.users`, so set a password on it in the dashboard and it signs in here unchanged — same
+uuid, same history. The deck it owned becomes _the_ deck, and the migration makes it the first
+curator.
+
+#### Curators
+
+Only a curator may write the deck: the import, and an exam date. Everyone else reads it, and the
+screens that would offer those controls explain themselves instead.
+
+`deck_curators` has a select policy and **no insert, update or delete policy at all**. That
+absence is the mechanism: there is no statement an account can issue that makes it a curator, so
+the row is added with the service role — the SQL editor in the dashboard:
+
+```sql
+insert into deck_curators (learner_id)
+select id from auth.users where email = 'them@example.com'
+on conflict (learner_id) do nothing;
+```
+
+Revoking is the same statement with `delete from deck_curators where learner_id = …`. The
+migration seeds the table with whoever owned the deck before it was shared, so an existing
+project needs this only for a second curator. A database that had no deck yet gets no curator,
+and the import refuses everyone until one is named.
 
 ### Database
 
@@ -152,6 +198,31 @@ the linked project actually has, and is worth running before and after a push.
 Each migration creates its table together with its RLS policy and indexes, so a table cannot
 arrive unprotected. `tests/db/rls.test.ts` proves it after the fact: it asserts that no table
 in `public` is left without RLS.
+
+#### Two kinds of table
+
+Since spec 022 the policies come in two shapes, and which one a table gets is the difference
+between content and progress.
+
+| Table                                                          | Read          | Write              |
+| -------------------------------------------------------------- | ------------- | ------------------ |
+| `subjects`, `chapters`, `cards`                                | every account | a curator          |
+| `learner_settings`, `card_states`, `reviews`, `import_batches` | own rows      | own rows           |
+| `deck_curators`                                                | own row       | nobody (see above) |
+
+`card_states` is keyed on `(learner_id, card_id)` — one row per account per card — and it carries
+`suspended` and `flagged`, which used to be columns on `cards`. A card with **no** row for an
+account is unseen by it and due now, which is how a newcomer is offered a deck imported before
+they existed. The first grade creates the row; `submit_scheduled_review` is an upsert for that
+reason.
+
+#### Migrating a database that is already in use
+
+`20261208120000_shared_deck_and_password_auth.sql` drops `learner_id` from the deck's tables, so
+it **refuses to run** if more than one learner has written cards, subjects or chapters: merging
+two decks would be silent, and the first duplicate CSV id would then fail somewhere arbitrary
+with nothing said about why. The error names the count. Decide which deck is the shared one,
+delete the others, and run it again.
 
 ## Scripts
 
@@ -222,6 +293,11 @@ a policy mistake fails the seed rather than passing unnoticed.
 It refuses any database that is not on this machine. Development cards written into a real deck
 are not something you can tidy up afterwards.
 
+The learner it seeds is made a deck curator, because the import writes the shared deck and the
+policies on it refuse anyone else. The curator row goes in before the connection switches to the
+learner's own role — `deck_curators` has no insert policy, which is exactly the point — so a
+seed is the development equivalent of the dashboard.
+
 There is no TypeScript runner in the dependencies, so the command runs under plain Node with a
 small resolver at [`scripts/ts-alias.mjs`](scripts/ts-alias.mjs) that teaches it the `@/…`
 alias. A runner such as `vite-node` or `tsx` would replace it.
@@ -253,8 +329,10 @@ gigabytes — so avoid it unless you have the disk to spare.
 
 The tests exercise RLS the way Supabase enforces it: switching to the `authenticated` role
 and setting the JWT claims PostgREST would set. They assert that no table in `public` is left
-without RLS, that every view is `security_invoker`, and that two learners cannot see each
-other's rows.
+without RLS, that every view is `security_invoker`, and both halves of the line spec 022 draws:
+that two learners share every card, subject and chapter, and that neither can see the other's
+settings, scheduling rows or history. They also assert that a learner who does not curate cannot
+write the deck, and that no account has a statement available that would make it a curator.
 
 ### End-to-end tests
 
@@ -274,10 +352,21 @@ to run at all against a non-local host.
 
 The suite signs in through `@supabase/ssr` against the local stack and copies the cookies it
 writes into the browser context, so the session is exactly the one the application would have
-issued and the cookie format is the library's rather than a fixture's. It does this because
-the sign-in screen offers only Google and Playwright cannot drive Google — and it does it
-against the local stack because these tests write data, which is a reason that stands however
-the hosted project's providers are configured.
+issued and the cookie format is the library's rather than a fixture's. It does it against the
+local stack because these tests write data, which is a reason that stands however the hosted
+project's providers are configured.
+
+That shortcut used to be a necessity — the sign-in screen offered only Google, which Playwright
+cannot drive. It is now a choice: `tests/e2e/sign-in.spec.ts` types an address and a password
+into the real form, and it is the only suite that depends on that screen. The rest keep the
+shortcut, which is faster and means a change to the sign-in page fails one file instead of ten.
+
+**The suite runs one test at a time** (`workers: 1`, `fullyParallel: false`). There is one deck
+now: subject names are unique across it and the entry screen counts every card in it, so a
+fixture cannot write its subjects beside another test's and then assert on a total.
+`helpers/learner.ts` empties the deck before seeding, which two tests at once would do to each
+other mid-assertion. The same thing means **a local run deletes whatever deck `pnpm seed` left
+in the local stack**; CI starts a fresh one every time.
 
 ### Continuous integration
 
@@ -471,16 +560,17 @@ fails the build when the two disagree, which is the behaviour you want: changing
 the other breaks the deployment rather than quietly differing from development.
 
 The migrations are pushed separately, with `pnpm supabase db push --remote` as above — a
-deployment does not run them. And the production origin has to be in Supabase's redirect
-allow-list, or sign-in completes and then lands somewhere else.
+deployment does not run them. Signing in is a password grant on this origin, so there is no
+redirect allow-list to keep in step with the deployment any more.
 
 ## Toolchain notes
 
 `supabase/config.toml` configures the **local** stack. The hosted project's auth settings live
-in the `[remotes.production]` block at the end of that file, because the two need different
-URLs and a `supabase config push` carrying the local ones would break Google sign-in in
-production. Run `pnpm supabase config diff` before and after any push. The Google client ID and
-secret are not in the file; they are credentials and stay in the Supabase dashboard.
+in the `[remotes.production]` block at the end of that file, because the two need different URLs
+and a `supabase config push` carrying the local ones would point production's auth at localhost.
+Run `pnpm supabase config diff` before and after any push. Which providers are enabled, and
+whether sign-ups are open, are dashboard settings rather than file settings — see
+[Accounts, and signing in](#accounts-and-signing-in).
 
 TypeScript is pinned to 6.0 even though 7.0 is released, because `typescript-eslint` throws when
 loaded against TypeScript 7 and takes `eslint-config-next` with it. Linting is a required gate,
@@ -493,6 +583,11 @@ Cards enter only by CSV import; the application never authors content. There is 
 study — the app installs to a phone home screen and resumes signed in, but it needs a connection
 to start a session. Grades given during a brief drop mid-session are buffered and flushed on
 reconnect, so no work is lost on the Underground.
+
+There is no registration and no password reset in the application: accounts are made in the
+Supabase dashboard and handed over. Exam dates are shared, because everyone here sits the same
+exams — one date per subject, set by the curator. If that stops being true it is the first thing
+to revisit, and it is a schema change rather than a setting.
 
 The May 2027 exam dates for Algorithmics and Databases are not set, because they are not
 published. Those two subjects schedule without an exam clamp until they are, and queue behind

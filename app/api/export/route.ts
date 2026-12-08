@@ -39,8 +39,6 @@ type CardRow = {
   chapter_id: string
   question: string
   answer: string
-  suspended: boolean
-  flagged: boolean
 }
 type StateRow = {
   card_id: string
@@ -51,6 +49,8 @@ type StateRow = {
   last_grade: number | null
   last_review: string | null
   clamped: boolean
+  suspended: boolean
+  flagged: boolean
 }
 type ReviewRow = {
   card_id: string
@@ -70,8 +70,12 @@ export async function GET(): Promise<Response> {
   const { supabase, pendingHeaders } = await createClient()
   const timeZone = await learnerTimeZone(supabase)
 
-  // RLS scopes every one of these to this learner; none of them filters by
-  // learner_id, for the same reason nothing else in the application does.
+  // None of these filters by learner_id, for the same reason nothing else in
+  // the application does. What that means now differs by table: the deck is
+  // shared, so the subjects, chapters and cards here are everyone's, while RLS
+  // scopes the scheduling rows and the history to this learner. The file is
+  // therefore the shared deck as this learner stands in it, which is what an
+  // export of "my cards and my history" has always meant.
   const [subjects, chapters, cards, schedules, reviews] = await Promise.all([
     selectAllRows<SubjectRow>((from, to) =>
       supabase
@@ -86,14 +90,17 @@ export async function GET(): Promise<Response> {
     selectAllRows<CardRow>((from, to) =>
       supabase
         .from('cards')
-        .select('id, external_id, subject_id, chapter_id, question, answer, suspended, flagged')
+        .select('id, external_id, subject_id, chapter_id, question, answer')
         .order('id', { ascending: true })
         .range(from, to),
     ),
     selectAllRows<StateRow>((from, to) =>
       supabase
         .from('card_states')
-        .select('card_id, due, scheduled_days, reps, lapses, last_grade, last_review, clamped')
+        .select(
+          'card_id, due, scheduled_days, reps, lapses, last_grade, last_review, clamped,' +
+            ' suspended, flagged',
+        )
         .order('card_id', { ascending: true })
         .range(from, to),
     ),
@@ -107,6 +114,14 @@ export async function GET(): Promise<Response> {
         .range(from, to),
     ),
   ])
+
+  // Suspension and flagging moved to the learner's own scheduling row when
+  // the deck became shared (FR-086). They are merged back on to the card here
+  // so the file's shape does not change: a reader of an earlier export still
+  // finds them where they were, and FR-094 holds.
+  const flagsByCard = new Map(
+    schedules.map((row) => [row.card_id, { suspended: row.suspended, flagged: row.flagged }]),
+  )
 
   const now = new Date()
   const file = buildExport({
@@ -125,8 +140,8 @@ export async function GET(): Promise<Response> {
       chapterId: row.chapter_id,
       question: row.question,
       answer: row.answer,
-      suspended: row.suspended,
-      flagged: row.flagged,
+      suspended: flagsByCard.get(row.id)?.suspended ?? false,
+      flagged: flagsByCard.get(row.id)?.flagged ?? false,
     })),
     schedules: schedules.map((row): ScheduleInput => ({
       cardId: row.card_id,

@@ -34,8 +34,10 @@ export async function getForecast(): Promise<ForecastDay[]> {
   const rows = await selectAllRows<{ due: string }>((start, end) =>
     supabase
       .from('card_states')
-      .select('due, cards!inner(suspended)')
-      .eq('cards.suspended', false)
+      // RLS scopes this to the signed-in learner, and suspension is on this
+      // row now rather than on the shared card (FR-086).
+      .select('due')
+      .eq('suspended', false)
       .gte('due', from.toISOString())
       .lte('due', until.toISOString())
       .order('due', { ascending: true })

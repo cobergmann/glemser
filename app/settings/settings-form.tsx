@@ -21,7 +21,7 @@ type Status = { kind: 'saved' } | { kind: 'failed'; reason: string }
 export function SettingsForm({ settings }: { settings: Settings }) {
   return (
     <div className="flex flex-col gap-10">
-      <ExamDates subjects={settings.subjects} />
+      <ExamDates subjects={settings.subjects} curator={settings.curator} />
       <TimeZone current={settings.timeZone} zones={settings.timeZones} />
       <SetAside cards={settings.cards} />
       <YourData />
@@ -61,7 +61,7 @@ function YourData() {
   )
 }
 
-function ExamDates({ subjects }: { subjects: Settings['subjects'] }) {
+function ExamDates({ subjects, curator }: { subjects: Settings['subjects']; curator: boolean }) {
   const [status, setStatus] = useState<Record<string, Status>>({})
   const [pending, startTransition] = useTransition()
 
@@ -80,49 +80,68 @@ function ExamDates({ subjects }: { subjects: Settings['subjects'] }) {
       <h2 className="text-sm font-medium">Exam dates</h2>
       <p className="text-sm opacity-70">
         A subject with no date schedules without a limit and queues behind every subject that has
-        one.
+        one. These dates are the timetable, so they are the same for everyone studying this deck.
       </p>
 
       {subjects.length === 0 && <p className="text-sm opacity-70">No subjects yet.</p>}
 
-      {subjects.map((subject) => (
-        <form
-          key={subject.subjectId}
-          data-testid={`subject-${subject.subject}`}
-          action={(formData) => {
-            const value = String(formData.get('examDate') ?? '')
-            save(subject.subjectId, value.length > 0 ? value : null)
-          }}
-          className="flex flex-wrap items-center gap-2"
-        >
-          <span className="min-w-32 text-sm font-medium">{subject.subject}</span>
-          <input
-            type="date"
-            name="examDate"
-            defaultValue={subject.examDate ?? ''}
-            aria-label={`Exam date for ${subject.subject}`}
-            className="min-h-10 rounded-lg border border-black/15 px-2 text-sm dark:border-white/20"
-          />
-          <button
-            type="submit"
-            disabled={pending}
-            className="min-h-10 rounded-lg border border-black/15 px-3 text-sm disabled:opacity-50 dark:border-white/20"
+      {!curator && (
+        <p className="text-sm opacity-70" data-testid="exam-dates-read-only">
+          Set by whoever maintains the deck. Ask them if one of these is wrong.
+        </p>
+      )}
+
+      {!curator &&
+        subjects.map((subject) => (
+          <p
+            key={subject.subjectId}
+            data-testid={`subject-${subject.subject}`}
+            className="flex flex-wrap items-center gap-2 text-sm"
           >
-            Save
-          </button>
-          {subject.examDate !== null && (
+            <span className="min-w-32 font-medium">{subject.subject}</span>
+            <span className="opacity-70">{subject.examDate ?? 'No date yet'}</span>
+          </p>
+        ))}
+
+      {curator &&
+        subjects.map((subject) => (
+          <form
+            key={subject.subjectId}
+            data-testid={`subject-${subject.subject}`}
+            action={(formData) => {
+              const value = String(formData.get('examDate') ?? '')
+              save(subject.subjectId, value.length > 0 ? value : null)
+            }}
+            className="flex flex-wrap items-center gap-2"
+          >
+            <span className="min-w-32 text-sm font-medium">{subject.subject}</span>
+            <input
+              type="date"
+              name="examDate"
+              defaultValue={subject.examDate ?? ''}
+              aria-label={`Exam date for ${subject.subject}`}
+              className="min-h-10 rounded-lg border border-black/15 px-2 text-sm dark:border-white/20"
+            />
             <button
-              type="button"
+              type="submit"
               disabled={pending}
-              onClick={() => save(subject.subjectId, null)}
-              className="min-h-10 px-1 text-sm underline underline-offset-4 opacity-60 disabled:opacity-30"
+              className="min-h-10 rounded-lg border border-black/15 px-3 text-sm disabled:opacity-50 dark:border-white/20"
             >
-              Clear
+              Save
             </button>
-          )}
-          <Outcome status={status[subject.subjectId]} />
-        </form>
-      ))}
+            {subject.examDate !== null && (
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => save(subject.subjectId, null)}
+                className="min-h-10 px-1 text-sm underline underline-offset-4 opacity-60 disabled:opacity-30"
+              >
+                Clear
+              </button>
+            )}
+            <Outcome status={status[subject.subjectId]} />
+          </form>
+        ))}
     </section>
   )
 }
