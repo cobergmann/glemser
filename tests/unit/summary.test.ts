@@ -3,7 +3,12 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { accuracy, readinessMovement, type SubjectConfidence } from '@/lib/activity/summary'
+import {
+  accuracy,
+  pileOutcome,
+  readinessMovement,
+  type SubjectConfidence,
+} from '@/lib/activity/summary'
 
 function subject(subjectId: string, name: string, confident: number): SubjectConfidence {
   return { subjectId, subject: name, confident }
@@ -75,5 +80,36 @@ describe('readinessMovement', () => {
 
   it('is empty when the session touched nothing', () => {
     expect(readinessMovement(before, before, new Set())).toEqual([])
+  })
+})
+
+/** Spec 023: which pile each card finished the session in (FR-135). */
+describe('pileOutcome', () => {
+  it('counts a card once, by its last grade', () => {
+    // Failed in pass one, cleared in pass two: cleared, and not both.
+    expect(
+      pileOutcome([
+        { cardId: 'a', grade: 1 },
+        { cardId: 'b', grade: 3 },
+        { cardId: 'a', grade: 3 },
+      ]),
+    ).toEqual({ cleared: 2, carried: 0 })
+  })
+
+  it('carries a card whose last grade still sends it back', () => {
+    expect(
+      pileOutcome([
+        { cardId: 'a', grade: 3 },
+        { cardId: 'a', grade: 2 },
+      ]),
+    ).toEqual({ cleared: 0, carried: 1 })
+  })
+
+  it('counts Hard as carried, matching how the pile sorts it', () => {
+    expect(pileOutcome([{ cardId: 'a', grade: 2 }])).toEqual({ cleared: 0, carried: 1 })
+  })
+
+  it('reports nothing for a session whose grades never reached the database', () => {
+    expect(pileOutcome([])).toEqual({ cleared: 0, carried: 0 })
   })
 })

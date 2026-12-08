@@ -7,9 +7,14 @@
  * history the figure is derived from — and only today's review is given
  * through the interface, which is the half that has to work.
  *
- * The streak, the target ring and the summary are all read back from the
- * server here rather than from anything the session kept in memory: the point
- * of FR-040 to FR-043 is that these numbers describe what is recorded.
+ * The streak and the summary are read back from the server here rather than
+ * from anything the session kept in memory: the point of FR-040 and FR-043 is
+ * that these numbers describe what is recorded.
+ *
+ * The daily target went with FR-042 in spec 023, and so did the ring that drew
+ * it: a figure on the entry screen was standing in for feedback the session
+ * itself never gave, and the pile bar gives it now (piles.spec.ts). The streak
+ * is the whole of the motivation layer that is left.
  */
 
 import { expect, test } from '@playwright/test'
@@ -35,14 +40,6 @@ const due = (question: string): CardSpec => ({
   lastGrade: 3,
 })
 
-/** Seen, scheduled well past today, and so not part of today's work. */
-const notDue = (question: string): CardSpec => ({
-  question,
-  answer: `${question} answer`,
-  due: new Date(Date.now() + 30 * 86_400_000).toISOString(),
-  lastGrade: 3,
-})
-
 test.afterAll(async () => {
   await closeDb()
 })
@@ -63,7 +60,7 @@ test('scenario 1: today joins the streak once a scheduled review is done', async
   await expect(page.getByTestId('streak')).toContainText('2 day streak')
   await expect(page.getByTestId('streak')).toContainText('Today is not counted yet')
 
-  await page.goto('/study')
+  await page.goto(`/study/${learner.subjects[0].subjectId}`)
   await page.getByRole('button', { name: 'Show answer' }).click()
   await page.getByRole('button', { name: 'Good' }).click()
   // The summary only appears once the grade is stored, so this is also the
@@ -99,48 +96,15 @@ test('scenario 2: a missed day resets the streak, and nothing reproaches the lea
   await expect(page.getByRole('main').locator('[role="alert"]')).toHaveCount(0)
 })
 
-test('scenario 3: the ring shows progress towards a target that holds still', async ({
-  page,
-  context,
-}) => {
-  // 20 uncovered cards and 10 days to the exam is two a day; three of them
-  // are due today. The target is therefore 3 + 2 = 5, and it must still read
-  // 5 after one of the three is answered.
-  await signedInLearner(context, [
-    {
-      name: 'Programming',
-      examDate: inDays(10),
-      cards: [
-        due('Ring one'),
-        due('Ring two'),
-        due('Ring three'),
-        ...Array.from({ length: 17 }, (_, index) => notDue(`Ring later ${index}`)),
-      ],
-    },
-  ])
-
-  await page.goto('/')
-  await expect(page.getByTestId('target-progress')).toHaveText('0 of 5 today')
-  await expect(page.getByRole('meter', { name: '0 of 5 cards reviewed today' })).toBeVisible()
-
-  await page.goto('/study')
-  await page.getByRole('button', { name: 'Show answer' }).click()
-  await page.getByRole('button', { name: 'Good' }).click()
-  await expect(page.getByTestId('unsaved-count')).toBeHidden()
-
-  await page.goto('/')
-  await expect(page.getByTestId('target-progress')).toHaveText('1 of 5 today')
-})
-
 test('scenario 4: the summary reports what was recorded, and what did not move', async ({
   page,
   context,
 }) => {
-  await signedInLearner(context, [
+  const learner = await signedInLearner(context, [
     { name: 'Programming', examDate: inDays(30), cards: [due('Summary one'), due('Summary two')] },
   ])
 
-  await page.goto('/study')
+  await page.goto(`/study/${learner.subjects[0].subjectId}`)
   for (const grade of ['Good', 'Hard']) {
     await page.getByRole('button', { name: 'Show answer' }).click()
     await page.getByRole('button', { name: grade, exact: true }).click()
@@ -153,23 +117,4 @@ test('scenario 4: the summary reports what was recorded, and what did not move',
   // the summary says so rather than leaving the learner to assume it did.
   await expect(page.getByTestId('readiness-movement')).toContainText('Programming')
   await expect(page.getByTestId('readiness-movement')).toContainText('still 0 confident')
-})
-
-test('scenario 4: a drill reports the subject it drilled and claims no movement', async ({
-  page,
-  context,
-}) => {
-  const learner = await signedInLearner(context, [
-    { name: 'Programming', examDate: inDays(30), cards: [notDue('Drill question')] },
-  ])
-  const subjectId = learner.subjects[0].subjectId
-
-  await page.goto(`/study/drill?subjectId=${subjectId}&start=1`)
-  await page.getByRole('button', { name: 'Show answer' }).click()
-  await page.getByRole('button', { name: 'Good' }).click()
-
-  await expect(page.getByTestId('summary-recorded')).toContainText('1 grade recorded')
-  await expect(page.getByTestId('summary-drill-subjects')).toContainText('Drilled Programming')
-  await expect(page.getByTestId('summary-drill-subjects')).toContainText('readiness is unchanged')
-  await expect(page.getByTestId('readiness-movement')).toHaveCount(0)
 })

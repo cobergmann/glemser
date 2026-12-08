@@ -305,10 +305,30 @@ the grades given.
 
 - **FR-028**: Users MUST be able to start a session of due cards in one action from the
   application's entry screen, with no configuration.
+
+  _Amended 2026-12-08_ by FR-128 and FR-136. A session is a subject, not the due cards
+  across all of them: the entry screen lists the subjects nearest exam first and a tap on
+  one starts it, which is still one action and still no configuration. The global queue
+  chose a subject silently and never said which, so three hours in it could end with
+  nothing to show. See `specs/023-piles/spec.md`.
+
 - **FR-029**: Users MUST be able to start a drill restricted to a subject, a chapter, or
   the not-yet-confident cards within either, including cards that are not due.
+
+  _Retired 2026-12-08_ by FR-128. Every session now reaches every card in the subject
+  whether it is due or not, so there is nothing left for a separate drill to be. The
+  chapter scope survives as an option on the subject session; the confidence filter does
+  not, because choosing which cards to leave out is the scheduler's job (Principle III).
+
 - **FR-030**: System MUST NOT alter a card's scheduling state or next review date as a
   result of a drill, while still recording the drill in review history.
+
+  _Retired 2026-12-08_ by FR-138. This requirement is what made hours of study report no
+  progress: a session forbidden to move anything had nothing honest to show at the end of
+  it. There is one kind of review now and it schedules. The drill rows already in history
+  stay as they are (Principle VI) and the views still hold them out of coverage and the
+  streak.
+
 - **FR-031**: System MUST buffer grades given during a loss of connectivity and flush them
   on reconnection, indicating unsaved state to the learner.
 - **FR-032**: System MUST allow a session to be abandoned and resumed, offering the cards
@@ -354,8 +374,18 @@ the grades given.
   mechanism.
 - **FR-042**: System MUST show a daily target derived from the required exam pace, and
   progress towards it.
+
+  _Retired 2026-12-08_ by FR-129. The target was feedback on the entry screen standing in
+  for feedback the session itself never gave; the pile bar gives it where the work happens.
+  The required pace in cards per day is not retired with it — Principle I makes it
+  non-negotiable, and `/readiness` is where it is stated.
+
 - **FR-043**: System MUST show an end-of-session summary: cards reviewed, accuracy, and
   the change in the subject's readiness.
+
+  _Extended 2026-12-08_ by FR-135. The summary also reports how many passes the session
+  took, how many cards ended cleared, and how many are carried into the next sitting.
+
 - **FR-044**: System MUST mark a chapter as mastered when every unsuspended card in it is
   confident.
 - **FR-045**: System MUST NOT send reminders or push notifications.

@@ -14,7 +14,8 @@
  * way the constitution's fifth principle forbids.
  */
 
-import { Grades } from '@/lib/scheduler/scheduler'
+import { Grades, type Grade } from '@/lib/scheduler/scheduler'
+import { pileFor } from '@/lib/scheduler/piles'
 
 /** A subject's confident count at one moment. */
 export type SubjectConfidence = {
@@ -65,4 +66,33 @@ export function readinessMovement(
       confidentBefore: earlier.get(subject.subjectId) ?? 0,
       confidentAfter: subject.confident,
     }))
+}
+
+export type PileOutcome = {
+  /** Cards whose last grade in this session cleared them. */
+  cleared: number
+  /** Cards still going again when the session ended, which carry (FR-133). */
+  carried: number
+}
+
+/**
+ * Which pile each card ended the session in (FR-135).
+ *
+ * Derived from the grades the database stored, in the order they were taken,
+ * rather than from a tally the runner kept: a card may be graded in several
+ * passes, and only its last grade says which pile it finished in. The runner
+ * knows this too, but the runner also knows about grades that never reached
+ * the server, and reporting those would overstate the session in exactly the
+ * way Principle V forbids.
+ */
+export function pileOutcome(reviews: readonly { cardId: string; grade: Grade }[]): PileOutcome {
+  const last = new Map<string, Grade>()
+  for (const review of reviews) last.set(review.cardId, review.grade)
+
+  let cleared = 0
+  for (const grade of last.values()) {
+    if (pileFor(grade) === 'cleared') cleared += 1
+  }
+
+  return { cleared, carried: last.size - cleared }
 }

@@ -20,7 +20,7 @@ import 'server-only'
 
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { CardForReview, GradeResult, PersistInput, ReviewStore } from '@/lib/review/submit'
-import { dueOf, newCardState, type Grade, type StoredFsrsCard } from '@/lib/scheduler/scheduler'
+import { newCardState, type Grade, type StoredFsrsCard } from '@/lib/scheduler/scheduler'
 import { embeddedOne } from '@/lib/supabase/embed'
 
 /** Matches the column default on learner_settings.timezone. */
@@ -49,11 +49,9 @@ type StateRow = {
   scheduled_days: number
 }
 
+/** All a review needs from the learner's own row: the model's own state. */
 type StoredStateRow = {
   fsrs_card: StoredFsrsCard
-  due: string
-  scheduled_days: number
-  clamped: boolean
 }
 
 export function createReviewStore(supabase: SupabaseClient, timeZone: string): ReviewStore {
@@ -77,12 +75,12 @@ export function createReviewStore(supabase: SupabaseClient, timeZone: string): R
         .eq('card_id', review.card_id)
         .maybeSingle<StateRow>()
 
-      // No row means the event was a drill against a card this learner has
-      // never been scheduled: a drill writes no schedule (FR-030), so there
-      // was nothing to create. The card stands where an unseen card stands,
-      // which is where the drill left it. Returning null here instead would
-      // report a stored event as unapplied, and the replay would then fail on
-      // the unique index rather than being answered.
+      // A review row with no scheduling row behind it: a drill still in
+      // history from before spec 023 retired it, which wrote a review and no
+      // schedule. Nothing written since can land here — a scheduled review
+      // creates the row it writes — but the replay of an old one must still be
+      // answered. Returning null would report a stored event as unapplied, and
+      // the replay would then fail on the unique index instead.
       if (!state) {
         return {
           cardId: review.card_id,
@@ -108,10 +106,7 @@ export function createReviewStore(supabase: SupabaseClient, timeZone: string): R
       // read answers rather than a precondition of it.
       const { data } = await supabase
         .from('cards')
-        .select(
-          'id, subjects!inner(exam_date),' +
-            ' card_states(fsrs_card, due, scheduled_days, clamped)',
-        )
+        .select('id, subjects!inner(exam_date), card_states(fsrs_card)')
         .eq('id', cardId)
         .maybeSingle<{
           id: string
@@ -128,47 +123,13 @@ export function createReviewStore(supabase: SupabaseClient, timeZone: string): R
         // Unseen by this learner. A fresh FSRS card, due now — the same call
         // the import makes, so the first review of a shared card is not a
         // different kind of event from the first review of an imported one.
-        const now = new Date()
-        const fsrsCard = await newCardState(now)
-        return {
-          fsrsCard,
-          examDate,
-          timeZone,
-          standing: { dueAt: dueOf(fsrsCard, now), scheduledDays: 0, clamped: false },
-        }
+        return { fsrsCard: await newCardState(new Date()), examDate, timeZone }
       }
 
-      return {
-        fsrsCard: state.fsrs_card,
-        examDate,
-        timeZone,
-        // Read from the denormalised columns rather than out of `fsrs_card`,
-        // because these are the values every other query in the application
-        // reads, and a drill must report exactly what the next page will show.
-        standing: {
-          dueAt: new Date(state.due).toISOString(),
-          scheduledDays: state.scheduled_days,
-          clamped: state.clamped,
-        },
-      }
+      return { fsrsCard: state.fsrs_card, examDate, timeZone }
     },
 
     async persist({ event, reviewedAt, state, revlog }: PersistInput): Promise<void> {
-      // No advance to write means a drill, and the drill function cannot
-      // touch `card_states` even if this file one day passes it something it
-      // should not have (FR-030).
-      if (state === null) {
-        const { error } = await supabase.rpc('submit_drill_review', {
-          p_card_id: event.cardId,
-          p_client_review_id: event.clientReviewId,
-          p_grade: event.grade,
-          p_reviewed_at: reviewedAt.toISOString(),
-        })
-
-        if (error) throw new Error(error.message)
-        return
-      }
-
       const { error } = await supabase.rpc('submit_scheduled_review', {
         p_card_id: event.cardId,
         p_client_review_id: event.clientReviewId,

@@ -5,6 +5,11 @@
  * read the database rather than the screen: the exam clamp is a promise about
  * what was stored, and a test that only checked the interface would pass on an
  * application that displayed the right thing and saved the wrong one.
+ *
+ * Every session is entered by subject since spec 023 (FR-136), so these go to
+ * `/study/<subjectId>` rather than a global `/study` that no longer exists.
+ * How a session sorts and ends is piles.spec.ts; this file is the card, the
+ * grade, the clamp and the buffer.
  */
 
 import { expect, test } from '@playwright/test'
@@ -25,11 +30,11 @@ test.afterAll(async () => {
   await closeDb()
 })
 
-test('scenario 1: the subject with the nearest exam is presented first', async ({
+test('scenario 1: a session holds the subject that was chosen and nothing else', async ({
   page,
   context,
 }) => {
-  await signedInLearner(context, [
+  const learner = await signedInLearner(context, [
     {
       name: 'Algorithmics',
       examDate: inDays(180),
@@ -41,17 +46,21 @@ test('scenario 1: the subject with the nearest exam is presented first', async (
       cards: [{ question: 'Near question', answer: 'Near answer', due: hoursAgo(1) }],
     },
   ])
+  const programming = learner.subjects[1]
 
-  await page.goto('/study')
+  await page.goto(`/study/${programming.subjectId}`)
 
-  // Programming's exam is sooner, so its card comes first even though the
-  // Algorithmics card has been due longer.
+  // FR-028 as spec 023 amended it: the scope is the subject the learner
+  // tapped, and the exam ordering it used to do silently is now the order of
+  // the entry screen's list. The Algorithmics card is due and is still not
+  // here.
   await expect(page.getByText('Programming · Chapter one')).toBeVisible()
   await expect(page.getByText('Near question')).toBeVisible()
+  await expect(page.getByText('1 of 1')).toBeVisible()
 })
 
 test('scenario 2: revealing the answer offers exactly four grades', async ({ page, context }) => {
-  await signedInLearner(context, [
+  const learner = await signedInLearner(context, [
     {
       name: 'Programming',
       examDate: inDays(10),
@@ -59,7 +68,7 @@ test('scenario 2: revealing the answer offers exactly four grades', async ({ pag
     },
   ])
 
-  await page.goto('/study')
+  await page.goto(`/study/${learner.subjects[0].subjectId}`)
 
   const grades = page.getByRole('group', { name: 'Grade this card' })
   await expect(grades).toBeHidden()
@@ -77,7 +86,7 @@ test('space reveals the answer and the grade keys carry the session on', async (
   page,
   context,
 }) => {
-  await signedInLearner(context, [
+  const learner = await signedInLearner(context, [
     {
       name: 'Programming',
       examDate: inDays(10),
@@ -88,7 +97,7 @@ test('space reveals the answer and the grade keys carry the session on', async (
     },
   ])
 
-  await page.goto('/study')
+  await page.goto(`/study/${learner.subjects[0].subjectId}`)
   await expect(page.getByText('First question')).toBeVisible()
 
   // Nothing is focused: the shortcut is on the window, not on the button, so
@@ -120,12 +129,12 @@ test('scenario 3: an interval that would land after the exam is cut back to it',
   ])
   const card = learner.subjects[0].cards[0]
 
-  await page.goto('/study')
+  await page.goto(`/study/${learner.subjects[0].subjectId}`)
   await page.getByRole('button', { name: 'Show answer' }).click()
   // Easy on an unseen card asks FSRS for an interval of several days, which is
   // past an exam two days away.
   await page.getByRole('button', { name: 'Easy' }).click()
-  await expect(page.getByRole('heading', { name: 'Session complete' })).toBeVisible()
+  await expect(page.getByTestId('session-end')).toBeVisible()
   // The grade is buffered and flushed behind the card advancing, so the
   // database is only guaranteed once the indicator has cleared.
   await expect(page.getByTestId('unsaved-count')).toBeHidden()
@@ -138,11 +147,11 @@ test('scenario 3: an interval that would land after the exam is cut back to it',
   expect(state.clamped).toBe(true)
 })
 
-test('scenario 4: a card graded Again comes back before the session can end', async ({
+test('scenario 4: a card graded Again is carried rather than dropped', async ({
   page,
   context,
 }) => {
-  await signedInLearner(context, [
+  const learner = await signedInLearner(context, [
     {
       name: 'Programming',
       examDate: inDays(30),
@@ -153,24 +162,28 @@ test('scenario 4: a card graded Again comes back before the session can end', as
     },
   ])
 
-  await page.goto('/study')
+  await page.goto(`/study/${learner.subjects[0].subjectId}`)
   await expect(page.getByText('1 of 2')).toBeVisible()
 
   await page.getByRole('button', { name: 'Show answer' }).click()
   await page.getByRole('button', { name: 'Again' }).click()
 
-  // The session grew: the failed card was put back rather than dropped.
-  await expect(page.getByText('2 of 3')).toBeVisible()
+  // FR-134 moved where FR-018's promise is kept. The pass no longer grows
+  // mid-pass — a card spaced against itself by nothing is the massed condition
+  // — so the failed card is not re-presented here.
+  await expect(page.getByText('2 of 2')).toBeVisible()
+  await expect(page.getByText('Second question')).toBeVisible()
 
   await page.getByRole('button', { name: 'Show answer' }).click()
   await page.getByRole('button', { name: 'Good' }).click()
 
-  // And it is the failed card that is waiting, not the end of the session.
-  await expect(page.getByText('First question')).toBeVisible()
-  await expect(page.getByText('3 of 3')).toBeVisible()
+  // It is not lost either: one card is too few to space honestly, so it is
+  // carried into the next sitting and the session says so (FR-132, FR-133).
+  await expect(page.getByTestId('session-end')).toHaveText('Stopped at 1 card')
+  await expect(page.getByTestId('session-stop-reason')).toContainText('Too few left')
 })
 
-test('scenario 5: with nothing due the learner is told they are clear', async ({
+test('scenario 5: with nothing due the subject is still there to be studied', async ({
   page,
   context,
 }) => {
@@ -192,8 +205,11 @@ test('scenario 5: with nothing due the learner is told they are clear', async ({
 
   await page.goto('/')
 
-  await expect(page.getByText('You are clear for today.')).toBeVisible()
-  await expect(page.getByTestId('due-count')).toBeHidden()
+  // No all-clear screen any more: a subject session takes the whole subject,
+  // so there is always something to study and the due line is information for
+  // choosing between subjects rather than a gate (FR-128).
+  await expect(page.getByTestId('subject-link')).toContainText('Programming')
+  await expect(page.getByTestId('subject-due')).toBeHidden()
 })
 
 test('scenario 6: a grade given before the app is closed is already saved', async ({
@@ -211,7 +227,7 @@ test('scenario 6: a grade given before the app is closed is already saved', asyn
     },
   ])
 
-  await page.goto('/study')
+  await page.goto(`/study/${learner.subjects[0].subjectId}`)
   await page.getByRole('button', { name: 'Show answer' }).click()
   await page.getByRole('button', { name: 'Good' }).click()
   await expect(page.getByText('Second question')).toBeVisible()
@@ -221,11 +237,11 @@ test('scenario 6: a grade given before the app is closed is already saved', asyn
   await expect(page.getByTestId('unsaved-count')).toBeHidden()
   expect(await reviewCount(learner.id)).toBe(1)
 
-  await page.goto('/study')
-
-  // Only the ungraded card is offered again.
-  await expect(page.getByText('1 of 1')).toBeVisible()
-  await expect(page.getByText('Second question')).toBeVisible()
+  // Reopening the subject offers the whole subject again, graded card
+  // included: a session is a scope the learner chose, not what is due in it
+  // (FR-128). What persisted is the review, and the count above is the proof.
+  await page.goto(`/study/${learner.subjects[0].subjectId}`)
+  await expect(page.getByText('1 of 2')).toBeVisible()
 })
 
 test('SC-007: grades given while offline are kept and saved on reconnect', async ({
@@ -244,7 +260,7 @@ test('SC-007: grades given while offline are kept and saved on reconnect', async
     },
   ])
 
-  await page.goto('/study')
+  await page.goto(`/study/${learner.subjects[0].subjectId}`)
   await context.setOffline(true)
 
   // Two cards graded with no connection at all. The session must not stall:
@@ -277,7 +293,7 @@ test('a grade survives the page being left before it was flushed', async ({ page
     },
   ])
 
-  await page.goto('/study')
+  await page.goto(`/study/${learner.subjects[0].subjectId}`)
   await context.setOffline(true)
 
   await page.getByRole('button', { name: 'Show answer' }).click()

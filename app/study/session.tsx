@@ -6,6 +6,12 @@
  * The queue arrives whole and lives here, so moving to the next card is a
  * state change and not a request (contracts/server-actions.md).
  *
+ * The session runs in passes (spec 023). A pass shows each card in it once;
+ * the grade sorts the card into the pile that is cleared or the pile going
+ * again; the pile going again becomes the next pass, if it is still big enough
+ * to space honestly. `lib/scheduler/piles.ts` decides all three of those, and
+ * this file only arranges cards and draws the result.
+ *
  * A grade is recorded in the buffer the moment it is given and the card
  * advances at once; saving happens behind that (FR-031). This is the one
  * place in the application where optimism is right: the learner has already
@@ -19,10 +25,17 @@ import { useCallback, useEffect, useRef, useState, useTransition } from 'react'
 import Link from 'next/link'
 import { CardFace } from '@/components/CardFace'
 import { GradeBar } from '@/components/GradeBar'
+import { PileBar } from '@/components/PileBar'
 import type { QueuedCard } from '@/lib/actions/getSessionQueue'
 import { getSessionSummary, type SessionSummary } from '@/lib/actions/getSessionSummary'
 import type { SubjectConfidence } from '@/lib/activity/summary'
-import type { SessionMode } from '@/lib/review/submit'
+import {
+  decideNextPass,
+  passTally,
+  sortPass,
+  type GradedCard,
+  type PassDecision,
+} from '@/lib/scheduler/piles'
 import {
   addGrade,
   emptyBuffer,
@@ -32,29 +45,31 @@ import {
   type BufferState,
   type FlushResponse,
 } from '@/lib/review/buffer'
-import { Grades, type Grade } from '@/lib/scheduler/scheduler'
+import type { Grade } from '@/lib/scheduler/scheduler'
 
 const GRADES_ENDPOINT = '/api/grades'
 
 type Props = {
   initialQueue: QueuedCard[]
   /**
-   * Scheduled review unless told otherwise. The runner is the same either
-   * way — the queue arrives whole, Again re-presents, grades are buffered —
-   * and the mode rides on each event so the server decides what it means.
-   */
-  mode?: SessionMode
-  /**
    * Readiness as the server rendered it when this session opened — the
-   * "before" half of FR-043's movement. Omitted for a drill, which cannot
-   * move readiness at all.
+   * "before" half of FR-043's movement.
    */
   baseline?: SubjectConfidence[]
 }
 
-export function StudySession({ initialQueue, mode = 'scheduled', baseline = [] }: Props) {
-  const [queue, setQueue] = useState(initialQueue)
+/** Every grade is a scheduled review now that the drill is gone (FR-138). */
+const MODE = 'scheduled' as const
+
+export function StudySession({ initialQueue, baseline = [] }: Props) {
+  /** The cards of the pass in progress, in the order they are met. */
+  const [pass, setPass] = useState(initialQueue)
+  const [passNumber, setPassNumber] = useState(1)
   const [index, setIndex] = useState(0)
+  /** This pass's grades, in order: the pile bar and the sort both read them. */
+  const [passGrades, setPassGrades] = useState<GradedCard[]>([])
+  /** Null while the pass is running; set the moment its last card is graded. */
+  const [decision, setDecision] = useState<PassDecision | null>(null)
   const [revealed, setRevealed] = useState(false)
   const [buffer, setBuffer] = useState<BufferState>(emptyBuffer)
   /**
@@ -82,7 +97,11 @@ export function StudySession({ initialQueue, mode = 'scheduled', baseline = [] }
     bufferRef.current = buffer
   }, [buffer])
 
-  const card = queue[index]
+  // Every card of the subject, so a later pass can be rebuilt from the ids
+  // `sortPass` returns without another request.
+  const byId = useRef(new Map(initialQueue.map((queued) => [queued.cardId, queued])))
+
+  const card = pass[index]
 
   const flush = useCallback(async () => {
     const events = flushOrder(bufferRef.current)
@@ -186,7 +205,7 @@ export function StudySession({ initialQueue, mode = 'scheduled', baseline = [] }
   // nothing pending, so a session with one does not wait for ever — it is
   // reported by the indicator and absent from the summary, which is the
   // honest pair of statements.
-  const finished = card === undefined
+  const finished = decision?.next === 'stop'
   useEffect(() => {
     if (!finished || summaryRequested.current) return
     if (graded.length === 0 || !isSettled(buffer)) return
@@ -194,14 +213,21 @@ export function StudySession({ initialQueue, mode = 'scheduled', baseline = [] }
     summaryRequested.current = true
     startSummary(async () => {
       try {
-        setSummary(await getSessionSummary({ mode, clientReviewIds: graded, before: baseline }))
+        setSummary(
+          await getSessionSummary({
+            mode: MODE,
+            passes: passNumber,
+            clientReviewIds: graded,
+            before: baseline,
+          }),
+        )
       } catch {
         // The grades are saved either way; only the summary is missing, and
         // saying so is better than showing figures that might be wrong.
         setSummaryFailed(true)
       }
     })
-  }, [finished, buffer, graded, mode, baseline, startSummary])
+  }, [finished, buffer, graded, passNumber, baseline, startSummary])
 
   const grade = useCallback(
     (value: Grade) => {
@@ -211,25 +237,41 @@ export function StudySession({ initialQueue, mode = 'scheduled', baseline = [] }
         clientReviewId: crypto.randomUUID(),
         cardId: card.cardId,
         grade: value,
-        mode,
+        mode: MODE,
         reviewedAt: new Date().toISOString(),
       }
 
       setBuffer((current) => addGrade(current, event))
 
-      // Again puts the card back in this session before it can end (FR-018).
-      // Known from the grade itself, so it needs no answer from the server —
-      // which is what lets the card advance without waiting.
-      if (value === Grades.Again) {
-        setQueue((current) => [...current, card])
+      // A card graded Again comes back in a later pass, never immediately
+      // (FR-134). FR-018's "before the session can end" is honoured by the
+      // pass it carries into, which is also the only arrangement in which the
+      // lag between its two sightings can be guaranteed.
+      const sorted: GradedCard[] = [...passGrades, { cardId: card.cardId, grade: value }]
+      setPassGrades(sorted)
+
+      if (index + 1 >= pass.length) {
+        setDecision(decideNextPass(sortPass(sorted).again))
       }
 
       setGraded((current) => [...current, event.clientReviewId])
       setIndex((current) => current + 1)
       setRevealed(false)
     },
-    [card, mode],
+    [card, index, pass.length, passGrades],
   )
+
+  /** Pick the pile up: the cards going again, in the order they were failed. */
+  const nextPass = useCallback(() => {
+    if (decision?.next !== 'run') return
+
+    setPass(decision.cards.flatMap((cardId) => byId.current.get(cardId) ?? []))
+    setPassNumber((current) => current + 1)
+    setIndex(0)
+    setPassGrades([])
+    setDecision(null)
+    setRevealed(false)
+  }, [decision])
 
   // Space reveals the answer, so a desktop session is one hand and no mouse:
   // space, then 1-4 in the grade bar. Registered only while the answer is
@@ -270,21 +312,66 @@ export function StudySession({ initialQueue, mode = 'scheduled', baseline = [] }
     </>
   )
 
-  const drilling = mode === 'drill'
+  const subject = initialQueue[0]?.subject ?? 'this subject'
+  const tally = passTally(
+    pass.length,
+    passGrades.map((graded) => graded.grade),
+  )
 
-  if (!card) {
+  // Between two passes: the pile the learner would physically pick up, stated
+  // before they pick it up (FR-130). A full screen rather than a line on the
+  // next card, because this is the moment the session has something to show.
+  if (decision?.next === 'run') {
+    return (
+      <main className="mx-auto flex grow max-w-xl flex-col justify-center gap-5 px-4 py-10">
+        <p className="text-sm opacity-70">
+          Pass {passNumber} of {subject}
+        </p>
+        <p className="text-4xl font-semibold tracking-tight" data-testid="pass-cleared">
+          {tally.cleared}
+          <span className="text-lg font-normal opacity-60"> cleared</span>
+        </p>
+        <p className="text-base" data-testid="pass-again">
+          {decision.cards.length} going again.
+        </p>
+        <PileBar cleared={tally.cleared} again={tally.again} total={tally.total} />
+        {indicator}
+        <button
+          type="button"
+          onClick={nextPass}
+          className="min-h-12 rounded-lg border border-black/15 text-sm font-medium dark:border-white/20"
+          data-testid="next-pass"
+        >
+          Pick up the {decision.cards.length}
+        </button>
+      </main>
+    )
+  }
+
+  if (!card || decision?.next === 'stop') {
     const reviewed = graded.length
+    const carried = decision?.next === 'stop' ? decision.carried.length : 0
+    const tooFew = decision?.next === 'stop' && decision.reason === 'too-few'
 
     return (
       <main className="mx-auto flex grow max-w-xl flex-col justify-center gap-5 px-4 py-10">
-        <h1 className="text-2xl font-semibold tracking-tight">
-          {drilling ? 'Drill complete' : 'Session complete'}
+        <h1 className="text-2xl font-semibold tracking-tight" data-testid="session-end">
+          {tooFew
+            ? carried === 1
+              ? 'Stopped at 1 card'
+              : `Stopped at ${carried} cards`
+            : `${subject} is through for this sitting`}
         </h1>
-        <p className="text-sm opacity-70" data-testid="session-mode">
-          {reviewed === 1 ? '1 card reviewed' : `${reviewed} cards reviewed`}
-          {drilling
-            ? ' in a drill, not scheduled review. No schedule changed.'
-            : '. Nothing else is due today.'}
+        {/* FR-132: which of the two ended it, said plainly. An early stop is a
+            decision about method, not a failure, and it is worded as one —
+            grinding the last few cards is the massed condition the evidence
+            ranks below a single spaced test. */}
+        <p className="text-sm opacity-70" data-testid="session-stop-reason">
+          {tooFew
+            ? carried === 1
+              ? `Too few left to space it honestly. It opens your next ${subject} session.`
+              : `Too few left to space them honestly. They open your next ${subject} session.`
+            : 'Every card came back cleared.'}
         </p>
         {indicator}
         {reviewed > 0 && <Summary summary={summary} failed={summaryFailed} unsaved={unsaved > 0} />}
@@ -297,14 +384,17 @@ export function StudySession({ initialQueue, mode = 'scheduled', baseline = [] }
 
   return (
     <main className="mx-auto flex grow max-w-xl flex-col gap-6 px-4 pt-6 pb-28">
-      <header className="flex items-baseline justify-between gap-3 text-xs opacity-60">
-        <span>
-          {card.subject} · {card.chapter}
-          {drilling && <span data-testid="drill-banner"> · drill, schedule untouched</span>}
-        </span>
-        <span aria-live="polite">
-          {index + 1} of {queue.length}
-        </span>
+      <header className="flex flex-col gap-3">
+        <PileBar cleared={tally.cleared} again={tally.again} total={tally.total} />
+        <div className="flex items-baseline justify-between gap-3 text-xs opacity-60">
+          <span>
+            {card.subject} · {card.chapter}
+          </span>
+          <span aria-live="polite">
+            {index + 1} of {pass.length}
+            {passNumber > 1 && <span data-testid="pass-number"> · pass {passNumber}</span>}
+          </span>
+        </div>
       </header>
 
       <CardFace label="Question">{card.question}</CardFace>
@@ -363,7 +453,7 @@ function Summary({
     )
   }
 
-  const { reviewed, accuracy, subjectsTouched, readinessDelta } = summary
+  const { reviewed, accuracy, passes, cleared, carried, readinessDelta } = summary
 
   return (
     <section aria-label="Summary" className="flex flex-col gap-3" data-testid="summary">
@@ -375,6 +465,14 @@ function Summary({
             <span data-testid="summary-accuracy">{Math.round(accuracy * 100)}% recalled</span>
           </>
         )}
+      </p>
+
+      {/* FR-135. Cleared and carried are counted from the grades the server
+          stored, by each card's last one, so a card failed in pass one and
+          cleared in pass two appears once and on the right side. */}
+      <p className="text-sm" data-testid="summary-piles">
+        {passes === 1 ? '1 pass' : `${passes} passes`} · {cleared} cleared ·{' '}
+        {carried === 0 ? 'nothing carried' : `${carried} carried to the next session`}
       </p>
 
       {/* "Recalled" is Good or Easy. Hard counts as a miss, because the card
@@ -398,13 +496,6 @@ function Summary({
             </li>
           ))}
         </ul>
-      )}
-
-      {summary.mode === 'drill' && subjectsTouched.length > 0 && (
-        <p className="text-sm opacity-70" data-testid="summary-drill-subjects">
-          Drilled {subjectsTouched.join(', ')}. A drill moves no schedule, so readiness is
-          unchanged.
-        </p>
       )}
     </section>
   )

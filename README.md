@@ -42,18 +42,21 @@ back into the queue.
 
 The application installs to a phone home screen and opens without browser chrome. That leaves
 no back button anywhere on the screen, so every signed-in page carries a navigation bar across
-the top — Home, Readiness, Drill, Import, Settings — a session included. Leaving a card is a
-tap, not an edge swipe the learner has to already know about.
+the top — Home, Readiness, Import, Settings — a session included. Leaving a card is a tap,
+not an edge swipe the learner has to already know about.
 
-`/study/drill` is the cram path: pick a subject, then the whole subject or one chapter, and
-optionally only the cards that are not yet confident. Every card in the scope is offered
-whether or not it is due, and a drill changes no schedule at all — it is written to review
-history and nothing else, so cramming before an exam cannot corrupt the spacing that follows
-it. Drills are also counted separately from scheduled review, so they do not feed the streak.
+A session is a subject. The entry screen lists the subjects nearest exam first, and a tap on
+one opens `/study/<subjectId>` with every card in that subject, due or not. Inside, the
+session runs the way a deck of physical cards does: it shows each card once, the grade sorts
+it into the pile that is cleared or the pile going again, and at the end of the pass the pile
+going again is named and picked up as the next pass. Both piles are on screen the whole time.
+The session ends when the pile is empty, or when too few cards are left in it to space them
+honestly — and it says which of the two ended it. Cards left over open the next sitting.
 
-The home screen carries the whole motivation layer: a ring for the day's target, a streak of
-consecutive days studied, and nothing else. Finishing a session shows what it came to —
-grades recorded, how many were recalled, and how each subject's confident count moved.
+The home screen carries the whole motivation layer: a streak of consecutive days studied, and
+nothing else. Finishing a session shows what it came to — passes taken, cards cleared, cards
+carried, grades recorded, how many were recalled, and how each subject's confident count
+moved.
 
 `/settings` also hands the whole deck back: `GET /api/export` writes every card and every
 review ever recorded to one JSON file, with the five CSV columns intact so the cards can be
@@ -406,9 +409,9 @@ The bar is sticky, so a long readiness list cannot scroll the way out off the sc
 absent from exactly two pages — `/sign-in`, where every link would bounce straight back, and
 `/offline`, where a navigation is the one thing the service worker will not serve from a
 cache. Which item is current is decided in [`lib/nav/items.ts`](lib/nav/items.ts), which is
-plain functions over a pathname and is unit-tested as such. There is no Study item: the due
-count on the entry screen is what says whether a session is worth starting, and a link
-straight into a card would skip it — the same reason `start_url` is `/`.
+plain functions over a pathname and is unit-tested as such. There is no Study item: a session
+is a subject, so there is no single study destination to link to — the entry screen's list of
+subjects is the choice, which is also why `start_url` is `/`.
 
 Installed, two details carry it. The viewport is `viewport-fit=cover`, without which
 `env(safe-area-inset-*)` is zero and both bars ignore the safe area — iOS draws a standalone
@@ -427,21 +430,20 @@ Two rules there are easy to get backwards, and both come from the spec. A suspen
 counts as **not confident** and stays in the subject's total (FR-008); it is left out of the
 **pace** denominator, because a card the learner has set aside is not work the exam demands.
 
-### What the streak and the target count
+### What the streak counts
 
 The streak is consecutive days with at least one **scheduled** review, counted at midnight in
-the learner's own timezone. Drills are excluded — `daily_activity` counts them separately —
-so cramming cannot sustain the habit the number is about. There are no freezes, rest days or
-repairs (FR-041): a missed day ends the run, and the screen says so without reproaching
+the learner's own timezone. `daily_activity` still counts the drill rows left in history
+separately, so the retired cram path cannot retrospectively pad the number. There are no
+freezes, rest days or repairs (FR-041): a missed day ends the run, and the screen says so without reproaching
 anyone, which FR-046 requires. A run that ended yesterday is reported as it stands with
 "today is not counted yet", because the day is not over; that is a statement about the
 calendar, not a grace period.
 
-The daily target is the day's whole review load — what has already been done today, plus what
-is still due, plus the share of each exam's remaining cards that the days left demand. Built
-from the outstanding cards alone it would shrink with every answer, and a goal that retreats
-as it is approached is not one. It is not frozen either: covering a card genuinely lowers what
-the exam still asks for.
+There is no daily target. It was a figure on the entry screen standing in for feedback the
+session itself never gave, and the pile bar gives that where the work happens. The required
+pace in cards per day is not gone with it — Principle I makes it non-negotiable — and
+`/readiness` is where it is stated.
 
 The end-of-session summary reads its figures back from `reviews` rather than counting the
 grades the session collected. A grade still in the buffer, or one the server rejected, has not
@@ -509,16 +511,30 @@ every cache the worker has filled and fails on anything outside the allow-list.
 
 There are no push or notification handlers, because FR-045 forbids reminders.
 
-### A drill cannot move a card
+### How a pass decides to stop
 
-FR-030 says a drill is recorded and changes nothing, and the code is arranged so that there is
-no path by which it could. [`lib/review/submit.ts`](lib/review/submit.ts) hands the store a
-`state` to write for a scheduled review and `null` for a drill, so a drill never carries a
-schedule to persist — rather than carrying one behind a flag the store is trusted to honour.
-The store then calls `submit_drill_review`, a function whose only statement is the `reviews`
-insert: it cannot touch `card_states` even if a future edit passes it something it should not
-have. `tests/unit/drill.test.ts` asserts the absence, and `tests/e2e/drill.spec.ts` compares
-the whole `card_states` row either side of a drilled grade.
+[`lib/scheduler/piles.ts`](lib/scheduler/piles.ts) holds all of it, and it is three small
+functions over grades: which pile a grade sorts into, how a graded pass splits, and whether
+the pile going again becomes another pass. Nothing repeats **inside** a pass, which is what
+makes the gap between a card's two sightings something the application can promise rather than
+hope for: a pile of `n` gives the worst-placed card `n - 1` intervening cards, because the
+failure order is preserved.
+
+`PASS_MINIMUM_LAG` is 10, and a later pass smaller than that ends the sitting instead of
+running. Karpicke and Roediger's 2007 lags were 1, 5 and 9 intervening items with massed
+repetition at 0, and massed came last at every retention interval they measured — so running
+a pass of three cards would be the condition the evidence ranks below simply stopping. An
+**opening** pass of any size is fine; it is the pile picked up a second time that has to be
+big enough. Cards below the threshold are carried into the next sitting, where a night's sleep
+is the gap.
+
+There is one kind of review now. The drill — a session forbidden to move any schedule — is
+retired (FR-030 → FR-138): it was the only per-subject session on offer, and being forbidden
+to move anything is exactly why hours in it reported nothing achieved.
+`supabase/migrations/20261208220000_retire_drill.sql` drops `submit_drill_review`, so there is
+no longer a path by which a review could be recorded without a schedule. The drill rows
+already in history stay as they are, `reviews.mode` keeps its check constraint, and the views
+keep filtering on it.
 
 ### Grades and the network
 
@@ -579,7 +595,9 @@ so the compiler waits. See R14 in
 
 ## Limitations
 
-Cards enter only by CSV import; the application never authors content. There is no offline
+Cards enter only by CSV import; the application never authors content. A session is a whole
+subject and cannot be narrowed from the interface: there is no chapter picker and no card
+limit, because choosing which cards to leave out is the scheduler's job. There is no offline
 study — the app installs to a phone home screen and resumes signed in, but it needs a connection
 to start a session. Grades given during a brief drop mid-session are buffered and flushed on
 reconnect, so no work is lost on the Underground.

@@ -16,7 +16,7 @@ import { z } from 'zod'
 import { getLearner } from '@/lib/auth/session'
 import { createClient } from '@/lib/supabase/server'
 import { createReviewStore, learnerTimeZone } from '@/lib/review/store'
-import { submitGradeWith, type GradeEvent } from '@/lib/review/submit'
+import { submitGradeWith } from '@/lib/review/submit'
 
 /**
  * A session is tens of cards. The cap is high enough that no honest backlog
@@ -29,7 +29,15 @@ const gradeEvent = z.object({
   clientReviewId: z.uuid(),
   cardId: z.uuid(),
   grade: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]),
-  mode: z.enum(['scheduled', 'drill']),
+  /**
+   * One mode since spec 023 (FR-138). A beacon from a page that was open
+   * before the drill was retired carries 'drill' and is rejected here rather
+   * than quietly recorded as a scheduled review — there is no longer any way
+   * to store a drill, and converting one would reschedule a card the learner
+   * was told nothing would move. Rejected is the honest answer, and the
+   * session's indicator says so.
+   */
+  mode: z.literal('scheduled'),
   reviewedAt: z.iso.datetime({ offset: true }),
 })
 
@@ -82,7 +90,7 @@ export async function POST(request: Request): Promise<Response> {
     // Again case — must be applied in order, and the second depends on the
     // state the first wrote.
     try {
-      const outcome = await submitGradeWith({ store, event: event as GradeEvent })
+      const outcome = await submitGradeWith({ store, event })
 
       if (!outcome.ok) {
         result.failed.push({ clientReviewId: event.clientReviewId, reason: outcome.reason })
