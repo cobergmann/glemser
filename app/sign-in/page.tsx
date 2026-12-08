@@ -39,7 +39,7 @@ export default async function SignInPage({
   const message = error ? MESSAGES[error] : undefined
 
   return (
-    <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center gap-6 px-4">
+    <main className="mx-auto flex grow max-w-sm flex-col justify-center gap-6 px-4">
       <div className="flex flex-col gap-2">
         <h1 className="text-2xl font-semibold tracking-tight">Glemser</h1>
         <p className="text-sm opacity-70">Flashcards that work backwards from your exam date.</p>

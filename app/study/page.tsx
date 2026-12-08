@@ -22,7 +22,7 @@ export default async function StudyPage() {
 
   if (queue.length === 0) {
     return (
-      <main className="mx-auto flex min-h-dvh max-w-xl flex-col justify-center gap-4 px-4">
+      <main className="mx-auto flex grow max-w-xl flex-col justify-center gap-4 px-4">
         <h1 className="text-2xl font-semibold tracking-tight">Nothing due</h1>
         <p className="text-sm opacity-70">You are clear for today.</p>
         <Link href="/" className="text-sm underline underline-offset-4">
