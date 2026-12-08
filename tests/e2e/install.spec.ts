@@ -66,7 +66,7 @@ test('T048: the worker activates and the session survives a relaunch', async ({
   await signedInLearner(context, [{ name: 'Programming', examDate: null, cards: CARDS }])
 
   await page.goto('/')
-  await expect(page.getByText('2 cards due')).toBeVisible()
+  await expect(page.getByTestId('subject-due')).toHaveText('2 cards due today')
 
   const active = await page.evaluate(async () => {
     const registration = await navigator.serviceWorker.ready
@@ -77,8 +77,10 @@ test('T048: the worker activates and the session survives a relaunch', async ({
   // A standalone launch is a fresh load of start_url with the worker already
   // installed. The session lives in cookies, so it should still be there.
   await page.goto('/')
-  await expect(page.getByText('2 cards due')).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Study' })).toBeVisible()
+  await expect(page.getByTestId('subject-due')).toHaveText('2 cards due today')
+  // The way into a session is the subject itself (FR-136). There is no Study
+  // link on the entry screen any more, and no global due total above it.
+  await expect(page.getByTestId('subject-link')).toContainText('Programming')
 })
 
 test('the worker caches static assets and nothing belonging to a learner', async ({
