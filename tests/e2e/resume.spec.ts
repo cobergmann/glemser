@@ -164,6 +164,36 @@ test('a session reloaded at a pass boundary offers the pile again', async ({ pag
   await expect(page.getByTestId('pass-again')).toHaveText('11 going again.')
 })
 
+test('opening a subject without grading it does not pin the queue', async ({ page, context }) => {
+  const learner = await signedInLearner(context, [
+    {
+      name: 'Programming',
+      examDate: inDays(30),
+      cards: [{ ...notDue('Set aside question'), suspended: true }, notDue('Ordinary question')],
+    },
+  ])
+  const subject = learner.subjects[0]
+
+  // The session is stored on open, before anything is graded, so that the
+  // readiness baseline is measured before the sitting moves it.
+  await openSubject(page, subject)
+  await expect(page.getByText('1 of 1')).toBeVisible()
+  await expect(page.getByText('Ordinary question')).toBeVisible()
+
+  await page.goto('/settings')
+  await page
+    .getByTestId('set-aside-card')
+    .filter({ hasText: 'Set aside question' })
+    .getByRole('button', { name: 'Put back in the queue' })
+    .click()
+
+  // Nothing was graded, so there is no sitting to pick up and the restored
+  // card is in the session — which is what that button promises. Resuming an
+  // ungraded session would have shut it out until midnight.
+  await openSubject(page, subject)
+  await expect(page.getByText('1 of 2')).toBeVisible()
+})
+
 test('a session left unfinished yesterday starts fresh today', async ({ page, context }) => {
   const learner = await signedInLearner(context, [
     { name: 'Programming', examDate: inDays(30), cards: notDueCards(4) },

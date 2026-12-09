@@ -72,11 +72,18 @@ next card, the pass number and the pile counts are the ones left behind.
   Nothing is corrupted; the other device is simply behind.
 - **An interruption between two passes.** The pass boundary screen is a position like any other:
   resume shows it again, with the pile still to pick up.
+- **A subject opened and left without grading anything.** Not a sitting, so there is nothing to
+  resume: the next open assembles the queue afresh. This matters because the session is stored on
+  open, to measure the baseline before the sitting moves it — and resuming that would pin the
+  queue as it stood when the page was merely visited, shutting out a card put back in the queue
+  from `/settings` in between. A later pass with nothing graded in it yet is not this case: the
+  passes before it did the work.
 
 ## Requirements _(mandatory)_
 
 - **FR-139**: System MUST resume an interrupted session for a subject at the card the learner left,
-  with the pass number and both piles as they stood.
+  with the pass number and both piles as they stood. A session in which nothing has been graded
+  MUST NOT be resumed, so that opening a subject never fixes the cards a later session will offer.
 - **FR-140**: System MUST record the session position in the same write that records the grade, so
   that a stored grade and a stored position cannot disagree.
 - **FR-141**: A stored session MUST belong to the local day it was worked. A position from an

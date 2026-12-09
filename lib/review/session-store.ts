@@ -20,6 +20,7 @@ import {
   positionSchema,
   resumable,
   resumePosition,
+  worthResuming,
   type ResumedPosition,
   type StoredPosition,
 } from '@/lib/study/position'
@@ -79,7 +80,7 @@ export async function openSession({
 
   if (data && resumable(data, today)) {
     const parsed = positionSchema.safeParse(data.position)
-    if (parsed.success) {
+    if (parsed.success && worthResuming(parsed.data)) {
       return {
         resume: resumePosition(parsed.data, queueIds),
         baseline: storedBaseline(data.baseline) ?? baseline,
@@ -87,8 +88,9 @@ export async function openSession({
     }
   }
 
-  // Either there is no session, or the one there belongs to an earlier day and
-  // is overwritten rather than resumed (FR-141). Two branches rather than an
+  // Either there is no session, there is one with nothing graded in it yet, or
+  // the one there belongs to an earlier day — and all three are overwritten
+  // rather than resumed (FR-141). Two branches rather than an
   // upsert, because the row's identity is half-defaulted — `learner_id` comes
   // from the JWT — and naming a conflict target on a column the payload does
   // not carry is a thing to avoid rather than to reason about.

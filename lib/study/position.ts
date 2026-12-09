@@ -107,6 +107,28 @@ export function resumePosition(
 }
 
 /**
+ * Whether a stored session holds any work to pick up.
+ *
+ * Opening a subject stores a session before a single card is graded, so that
+ * the readiness baseline is measured at the one moment it can honestly be
+ * measured. That row is not worth resuming: nothing has happened in it, and
+ * resuming it would pin the queue as it stood when the page was merely
+ * *visited*. A card put back in the queue from `/settings` would then be shut
+ * out of the next session opened, which is the opposite of what that button
+ * says it does.
+ *
+ * The opening pass is the whole of the exception. A later pass with nothing
+ * graded in it yet is real work — the passes before it sorted the pile — and
+ * discarding it would throw the sitting away.
+ *
+ * Read from the stored grades rather than the resumed ones, so a grade whose
+ * card has since left the deck still counts as work done.
+ */
+export function worthResuming(stored: StoredPosition): boolean {
+  return stored.passNumber > 1 || stored.grades.length > 0
+}
+
+/**
  * Whether a stored session is this sitting (FR-141).
  *
  * A session belongs to the local day it was worked. Yesterday's pile is not

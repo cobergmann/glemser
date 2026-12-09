@@ -60,7 +60,10 @@ far through, and the grades given in it — is stored with each grade and picked
 subject is opened again, on a phone or a desktop. It belongs to the day it was worked: an
 unfinished session from yesterday is not resumed, because the due dates beneath it have moved
 and the streak keys on the same boundary. A session that reached its end screen is forgotten,
-so the subject can be studied again the same day.
+so the subject can be studied again the same day. Opening a subject and grading nothing is not a
+sitting and is not resumed — otherwise merely looking at a subject would fix the cards the next
+session offers, and a card put back in the queue from `/settings` would be shut out until
+midnight.
 
 The home screen carries the whole motivation layer: a streak of consecutive days studied, and
 nothing else. Finishing a session shows what it came to — passes taken, cards cleared, cards

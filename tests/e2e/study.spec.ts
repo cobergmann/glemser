@@ -275,16 +275,20 @@ test('scenario 6: a grade given before the app is closed is already saved', asyn
   await page.getByRole('button', { name: 'Good' }).click()
   await expect(page.getByText('Second question')).toBeVisible()
 
-  // Closing mid-session is a reload as far as the application is concerned:
-  // nothing about the session is held server-side.
+  // Closing mid-session is a reload as far as the application is concerned.
   await expect(page.getByTestId('unsaved-count')).toBeHidden()
   expect(await reviewCount(learner.id)).toBe(1)
 
-  // Reopening the subject offers the whole subject again, graded card
-  // included: a session is a scope the learner chose, not what is due in it
-  // (FR-128). What persisted is the review, and the count above is the proof.
+  // The grade is what this test is about, and the count above is its proof.
+  //
+  // Reopening used to offer the whole subject again, first card included.
+  // Since spec 026 the sitting is picked up where it was left: the arrangement
+  // is stored with the grade, so the graded card is behind the learner rather
+  // than in front of them again (FR-139). `resume.spec.ts` is where that
+  // behaviour is tested; here it only has to not contradict it.
   await page.goto(`/study/${learner.subjects[0].subjectId}`)
-  await expect(page.getByText('1 of 2')).toBeVisible()
+  await expect(page.getByText('2 of 2')).toBeVisible()
+  await expect(page.getByText('Second question')).toBeVisible()
 })
 
 test('SC-007: grades given while offline are kept and saved on reconnect', async ({

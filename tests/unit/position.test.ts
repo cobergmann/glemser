@@ -4,6 +4,7 @@ import {
   positionSchema,
   resumable,
   resumePosition,
+  worthResuming,
   type StoredPosition,
 } from '@/lib/study/position'
 import { Grades } from '@/lib/scheduler/scheduler'
@@ -136,6 +137,33 @@ describe('resuming a position', () => {
 
     expect(resumed.pass).toEqual([])
     expect(resumed.grades).toEqual([])
+  })
+})
+
+describe('whether a stored session holds any work', () => {
+  it('finds nothing to resume in an opening pass with nothing graded', () => {
+    // Opening a subject stores a session before the first card is graded, to
+    // measure the baseline. Resuming that would pin the queue to the moment
+    // the page was visited — so a card put back in the queue meanwhile would
+    // be shut out of the next session opened.
+    expect(worthResuming(freshPosition(['a', 'b']))).toBe(false)
+  })
+
+  it('resumes an opening pass once a card has been graded', () => {
+    expect(
+      worthResuming({
+        passNumber: 1,
+        cardIds: ['a', 'b'],
+        grades: [{ cardId: 'a', grade: Grades.Good }],
+        reviewIds: [],
+      }),
+    ).toBe(true)
+  })
+
+  it('resumes a later pass even with nothing graded in it yet', () => {
+    // The passes before it sorted the pile. Throwing this away would throw
+    // the sitting away.
+    expect(worthResuming({ passNumber: 2, cardIds: ['a'], grades: [], reviewIds: [] })).toBe(true)
   })
 })
 
