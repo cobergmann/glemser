@@ -82,6 +82,49 @@ test('scenario 2: revealing the answer offers exactly four grades', async ({ pag
   }
 })
 
+test('the card column keeps its width when the answer is revealed', async ({ page, context }) => {
+  // The column used to take its width from its contents: <main> is a flex
+  // item of the body, and an `mx-auto` on a flex item cancels the default
+  // stretch. A short question made a narrow column, and revealing a longer
+  // answer widened it — the measure moved under the reader mid-card. The
+  // grade bar is checked with it, because its buttons sit in the same column.
+  const learner = await signedInLearner(context, [
+    {
+      name: 'Programming',
+      examDate: inDays(10),
+      cards: [
+        {
+          question: 'Short?',
+          answer:
+            'A long answer, considerably wider than the question above it, so that a column ' +
+            'measured by its contents would have to grow to hold this sentence.',
+        },
+      ],
+    },
+  ])
+
+  await page.goto(`/study/${learner.subjects[0].subjectId}`)
+  await expect(page.getByText('Short?')).toBeVisible()
+
+  const column = page.getByRole('main')
+  const before = await column.boundingBox()
+
+  await page.getByRole('button', { name: 'Show answer' }).click()
+  await expect(page.getByText('A long answer', { exact: false })).toBeVisible()
+
+  const after = await column.boundingBox()
+  expect(after?.width).toBe(before?.width)
+  expect(after?.x).toBe(before?.x)
+
+  // The buttons share the column's left edge rather than spanning the window.
+  const again = page.getByRole('group', { name: 'Grade this card' }).getByRole('button', {
+    name: 'Again',
+  })
+  const bar = await again.boundingBox()
+  expect(bar?.x).toBeGreaterThanOrEqual(after!.x)
+  expect(bar!.x + bar!.width).toBeLessThanOrEqual(after!.x + after!.width)
+})
+
 test('space reveals the answer and the grade keys carry the session on', async ({
   page,
   context,

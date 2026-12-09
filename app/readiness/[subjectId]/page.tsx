@@ -24,7 +24,7 @@ export default async function SubjectReadinessPage({
   if (!subject) notFound()
 
   return (
-    <main className="mx-auto flex grow max-w-xl flex-col gap-8 px-4 py-10">
+    <main className="mx-auto flex w-full grow max-w-xl flex-col gap-8 px-4 py-10">
       <div className="flex flex-col gap-3">
         <h1 className="text-2xl font-semibold tracking-tight">{subject.subject}</h1>
         <StackMeter confident={subject.confident} total={subject.total} />

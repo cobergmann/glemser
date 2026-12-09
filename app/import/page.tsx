@@ -19,7 +19,7 @@ export default async function ImportPage() {
   const curator = await isCurator()
 
   return (
-    <main className="mx-auto flex grow max-w-xl flex-col justify-center gap-6 px-4 py-10">
+    <main className="mx-auto flex w-full grow max-w-xl flex-col justify-center gap-6 px-4 py-10">
       <div className="flex flex-col gap-2">
         <h1 className="text-2xl font-semibold tracking-tight">Import cards</h1>
         {curator ? (

@@ -31,7 +31,7 @@ export default async function SignInPage({
   }
 
   return (
-    <main className="mx-auto flex grow max-w-sm flex-col justify-center gap-6 px-4 py-10">
+    <main className="mx-auto flex w-full grow max-w-sm flex-col justify-center gap-6 px-4 py-10">
       <div className="flex flex-col gap-2">
         <h1 className="text-2xl font-semibold tracking-tight">Glemser</h1>
         <p className="text-sm opacity-70">Flashcards that work backwards from your exam date.</p>

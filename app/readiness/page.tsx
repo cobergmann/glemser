@@ -15,7 +15,7 @@ export default async function ReadinessPage() {
   const [subjects, forecast] = await Promise.all([getReadiness(), getForecast()])
 
   return (
-    <main className="mx-auto flex grow max-w-xl flex-col gap-8 px-4 py-10">
+    <main className="mx-auto flex w-full grow max-w-xl flex-col gap-8 px-4 py-10">
       <div className="flex flex-col gap-2">
         <h1 className="text-2xl font-semibold tracking-tight">Readiness</h1>
         <p className="text-sm opacity-70">

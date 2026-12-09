@@ -323,7 +323,7 @@ export function StudySession({ initialQueue, baseline = [] }: Props) {
   // next card, because this is the moment the session has something to show.
   if (decision?.next === 'run') {
     return (
-      <main className="mx-auto flex grow max-w-xl flex-col justify-center gap-5 px-4 py-10">
+      <main className="mx-auto flex w-full grow max-w-xl flex-col justify-center gap-5 px-4 py-10">
         <p className="text-sm opacity-70">
           Pass {passNumber} of {subject}
         </p>
@@ -354,7 +354,7 @@ export function StudySession({ initialQueue, baseline = [] }: Props) {
     const tooFew = decision?.next === 'stop' && decision.reason === 'too-few'
 
     return (
-      <main className="mx-auto flex grow max-w-xl flex-col justify-center gap-5 px-4 py-10">
+      <main className="mx-auto flex w-full grow max-w-xl flex-col justify-center gap-5 px-4 py-10">
         <h1 className="text-2xl font-semibold tracking-tight" data-testid="session-end">
           {tooFew
             ? carried === 1
@@ -383,7 +383,7 @@ export function StudySession({ initialQueue, baseline = [] }: Props) {
   }
 
   return (
-    <main className="mx-auto flex grow max-w-xl flex-col gap-6 px-4 pt-6 pb-28">
+    <main className="mx-auto flex w-full grow max-w-xl flex-col gap-6 px-4 pt-6 pb-28">
       <header className="flex flex-col gap-3">
         <PileBar cleared={tally.cleared} again={tally.again} total={tally.total} />
         <div className="flex items-baseline justify-between gap-3 text-xs opacity-60">

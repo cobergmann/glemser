@@ -420,6 +420,19 @@ leaving a session by the bar is a client-side transition, which fires neither `p
 `visibilitychange`: the session drains its grade buffer over `sendBeacon` when it unmounts as
 well. A replay costs nothing, because the server settles a grade by its client review id.
 
+### One measure, everywhere
+
+Every screen is a `max-w-xl` column, centred. The navigation bar and the grade bar span the
+window so their rules and backgrounds reach the edges, but their contents sit in that same
+column, so on a desktop the four grade buttons stay under the card instead of stretching to
+the window's width.
+
+Each `<main>` carries `w-full` alongside `max-w-xl`, and it has to: `<body>` is a flex column,
+which makes every `<main>` a flex item, and an `mx-auto` on a flex item cancels the default
+cross-axis stretch. Without `w-full` the column takes its width from whatever is on screen —
+which is how a card used to widen the moment its answer was revealed. The regression test for
+that is in [`tests/e2e/study.spec.ts`](tests/e2e/study.spec.ts).
+
 ### What "confident" means
 
 `card_confidence` and `card_coverage` are SQL views, and they are the only definitions of
