@@ -28,7 +28,9 @@ Google is gone — and accounts are made in the Supabase dashboard, not by a for
 [Accounts, and signing in](#accounts-and-signing-in).
 
 Grades are buffered on the device and flushed in the background, so a session continues
-through a tunnel and nothing is lost when the page is closed. The weekly CSV is imported from
+through a tunnel. Closing the app or reloading the page does not end the sitting either: the
+session comes back on the card it was left on, in the pass it was in, with both piles as they
+stood. The weekly CSV is imported from
 `/import`, which reports every row as added, skipped or rejected and asks for an exam date for
 any subject it has just created.
 
@@ -52,6 +54,16 @@ it into the pile that is cleared or the pile going again, and at the end of the 
 going again is named and picked up as the next pass. Both piles are on screen the whole time.
 The session ends when the pile is empty, or when too few cards are left in it to space them
 honestly — and it says which of the two ended it. Cards left over open the next sitting.
+
+A session survives being interrupted. The arrangement — which pass, which cards are in it, how
+far through, and the grades given in it — is stored with each grade and picked up when the
+subject is opened again, on a phone or a desktop. It belongs to the day it was worked: an
+unfinished session from yesterday is not resumed, because the due dates beneath it have moved
+and the streak keys on the same boundary. A session that reached its end screen is forgotten,
+so the subject can be studied again the same day. Opening a subject and grading nothing is not a
+sitting and is not resumed — otherwise merely looking at a subject would fix the cards the next
+session offers, and a card put back in the queue from `/settings` would be shut out until
+midnight.
 
 The home screen carries the whole motivation layer: a streak of consecutive days studied, and
 nothing else. Finishing a session shows what it came to — passes taken, cards cleared, cards
@@ -207,11 +219,11 @@ in `public` is left without RLS.
 Since spec 022 the policies come in two shapes, and which one a table gets is the difference
 between content and progress.
 
-| Table                                                          | Read          | Write              |
-| -------------------------------------------------------------- | ------------- | ------------------ |
-| `subjects`, `chapters`, `cards`                                | every account | a curator          |
-| `learner_settings`, `card_states`, `reviews`, `import_batches` | own rows      | own rows           |
-| `deck_curators`                                                | own row       | nobody (see above) |
+| Table                                                                            | Read          | Write              |
+| -------------------------------------------------------------------------------- | ------------- | ------------------ |
+| `subjects`, `chapters`, `cards`                                                  | every account | a curator          |
+| `learner_settings`, `card_states`, `reviews`, `import_batches`, `study_sessions` | own rows      | own rows           |
+| `deck_curators`                                                                  | own row       | nobody (see above) |
 
 `card_states` is keyed on `(learner_id, card_id)` — one row per account per card — and it carries
 `suspended` and `flagged`, which used to be columns on `cards`. A card with **no** row for an
@@ -461,9 +473,12 @@ pace in cards per day is not gone with it — Principle I makes it non-negotiabl
 The end-of-session summary reads its figures back from `reviews` rather than counting the
 grades the session collected. A grade still in the buffer, or one the server rejected, has not
 happened as far as the deck is concerned, and the screen reports those counts separately. The
-"before" half of the readiness movement is the snapshot the server rendered when the session
-opened: reconstructing each card's confidence from its history would mean re-deriving the
-`card_confidence` view's rule in TypeScript, and the two definitions would drift.
+"before" half of the readiness movement is a snapshot the server takes when the session opens:
+reconstructing each card's confidence from its history would mean re-deriving the
+`card_confidence` view's rule in TypeScript, and the two definitions would drift. Since the
+session is stored, so is that snapshot — it is written once, by the server, and never travels
+through the browser, so a session interrupted three times still reports the movement of the
+whole sitting rather than of its last fragment.
 
 ### Importing cards
 
@@ -613,7 +628,10 @@ subject and cannot be narrowed from the interface: there is no chapter picker an
 limit, because choosing which cards to leave out is the scheduler's job. There is no offline
 study — the app installs to a phone home screen and resumes signed in, but it needs a connection
 to start a session. Grades given during a brief drop mid-session are buffered and flushed on
-reconnect, so no work is lost on the Underground.
+reconnect, so no work is lost on the Underground. The session's place is stored with those
+grades rather than before them, so a drop that outlasts the sitting can cost the arrangement
+while the grades themselves survive: coming back then reopens the subject a card or two
+earlier, and those cards are simply graded again.
 
 There is no registration and no password reset in the application: accounts are made in the
 Supabase dashboard and handed over. Exam dates are shared, because everyone here sits the same

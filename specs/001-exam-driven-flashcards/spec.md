@@ -333,6 +333,14 @@ the grades given.
   on reconnection, indicating unsaved state to the learner.
 - **FR-032**: System MUST allow a session to be abandoned and resumed, offering the cards
   not yet graded.
+
+  _Amended 2026-12-09_ by FR-139. Satisfied for a subject session by a stored arrangement
+  rather than by derivation. This requirement was free while a session was the due queue:
+  a graded card left today's window, so reopening the application offered what was
+  outstanding. FR-128 made a session the whole of a subject, due or not, and that property
+  went with it — reopening offered the subject from the top. A session now keeps its pass,
+  its piles and its place. See `specs/026-session-resume/spec.md`.
+
 - **FR-033**: System MUST present grading controls within thumb reach on a phone-sized
   viewport, and MUST NOT move them as answer length varies.
 
