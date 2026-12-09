@@ -207,8 +207,16 @@ pnpm supabase db push --remote
 `db push` applies the migrations in `supabase/migrations/`, but **only to the local stack unless
 `--remote` is given**. Without the flag the CLI targets `127.0.0.1:54322` and reports "up to date"
 while the linked project stays untouched — which is how this project's hosted database sat empty
-through six migrations without anyone noticing. `pnpm supabase migration list --remote` shows what
-the linked project actually has, and is worth running before and after a push.
+through six migrations without anyone noticing.
+
+```bash
+pnpm migrations:check
+```
+
+That names any migration this checkout has and the hosted database does not, and exits non-zero
+if there is one. It is read-only, so it is safe to run at any time, and it is worth running after
+every deployment that added a migration — spec 026 shipped `study_sessions` as code a day before
+it shipped as a table, and the symptom was a feature that silently did nothing.
 
 Each migration creates its table together with its RLS policy and indexes, so a table cannot
 arrive unprotected. `tests/db/rls.test.ts` proves it after the fact: it asserts that no table
@@ -241,21 +249,22 @@ delete the others, and run it again.
 
 ## Scripts
 
-| Script              | What it does                                                              |
-| ------------------- | ------------------------------------------------------------------------- |
-| `pnpm dev`          | Development server                                                        |
-| `pnpm build`        | Production build                                                          |
-| `pnpm start`        | Serve a production build                                                  |
-| `pnpm lint`         | ESLint                                                                    |
-| `pnpm typecheck`    | `tsc --noEmit`                                                            |
-| `pnpm format`       | Rewrite files with Prettier                                               |
-| `pnpm format:check` | Check formatting without writing                                          |
-| `pnpm test`         | Unit tests (Vitest, `tests/unit`)                                         |
-| `pnpm test:watch`   | Unit tests in watch mode                                                  |
-| `pnpm test:db`      | Database tests (Vitest, `tests/db`) — needs the local stack; see below    |
-| `pnpm test:e2e`     | End-to-end tests (Playwright, desktop and mobile) — needs the local stack |
-| `pnpm seed`         | Import a CSV into the local database for development                      |
-| `pnpm clean`        | Delete build output and test artefacts (all regenerable)                  |
+| Script                  | What it does                                                              |
+| ----------------------- | ------------------------------------------------------------------------- |
+| `pnpm dev`              | Development server                                                        |
+| `pnpm build`            | Production build                                                          |
+| `pnpm start`            | Serve a production build                                                  |
+| `pnpm lint`             | ESLint                                                                    |
+| `pnpm typecheck`        | `tsc --noEmit`                                                            |
+| `pnpm format`           | Rewrite files with Prettier                                               |
+| `pnpm format:check`     | Check formatting without writing                                          |
+| `pnpm test`             | Unit tests (Vitest, `tests/unit`)                                         |
+| `pnpm test:watch`       | Unit tests in watch mode                                                  |
+| `pnpm test:db`          | Database tests (Vitest, `tests/db`) — needs the local stack; see below    |
+| `pnpm test:e2e`         | End-to-end tests (Playwright, desktop and mobile) — needs the local stack |
+| `pnpm migrations:check` | Is the hosted database up to date with `supabase/migrations/`? Read-only  |
+| `pnpm seed`             | Import a CSV into the local database for development                      |
+| `pnpm clean`            | Delete build output and test artefacts (all regenerable)                  |
 
 `pnpm test:e2e` needs browsers once:
 

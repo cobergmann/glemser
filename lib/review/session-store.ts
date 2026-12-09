@@ -8,6 +8,19 @@
  * No operation takes a learner id. RLS derives it from the session, so a query
  * that forgot to filter returns nothing rather than someone else's row — the
  * same arrangement `lib/review/store.ts` relies on.
+ *
+ * Nothing here throws, and everything here is logged.
+ *
+ * Not throwing is deliberate: a session that cannot store its arrangement is a
+ * worse session, while a study page that refuses to render is no session at
+ * all, and the grades are safe either way. But the first version of this file
+ * only had the first half of that rule, and silence turned out to be the whole
+ * of the problem. `study_sessions` reached production as code before it
+ * reached it as a table — a deployment does not run migrations, which the
+ * README has warned about since it happened to six migrations at once — and
+ * resume simply did nothing, indistinguishable from a learner who had never
+ * started a session. A missing table, a refused policy and an honestly absent
+ * row are three different facts and must read as three different facts.
  */
 
 import 'server-only'
@@ -72,11 +85,19 @@ export async function openSession({
 }): Promise<OpenedSession> {
   const today = localDay(new Date(), timeZone)
 
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from('study_sessions')
     .select('day, position, baseline')
     .eq('subject_id', subjectId)
     .maybeSingle<SessionRow>()
+
+  if (error) {
+    // Degrade to a session that starts now — but say so, loudly enough to find
+    // in the deployment's logs, because the learner cannot see this and the
+    // symptom they *can* see is indistinguishable from working correctly.
+    report('could not read the stored session', error)
+    return { resume: null, baseline }
+  }
 
   if (data && resumable(data, today)) {
     const parsed = positionSchema.safeParse(data.position)
@@ -101,11 +122,11 @@ export async function openSession({
     updated_at: new Date().toISOString(),
   }
 
-  if (data) {
-    await supabase.from('study_sessions').update(session).eq('subject_id', subjectId)
-  } else {
-    await supabase.from('study_sessions').insert({ ...session, subject_id: subjectId })
-  }
+  const { error: writeError } = data
+    ? await supabase.from('study_sessions').update(session).eq('subject_id', subjectId)
+    : await supabase.from('study_sessions').insert({ ...session, subject_id: subjectId })
+
+  if (writeError) report('could not open a session', writeError)
 
   return { resume: null, baseline }
 }
@@ -136,11 +157,13 @@ export async function writePosition({
 }): Promise<void> {
   const today = localDay(new Date(), timeZone)
 
-  await supabase
+  const { error } = await supabase
     .from('study_sessions')
     .update({ position, updated_at: new Date().toISOString() })
     .eq('subject_id', subjectId)
     .eq('day', today)
+
+  if (error) report('could not store the session position', error)
 }
 
 /**
@@ -157,7 +180,21 @@ export async function clearSession({
   supabase: SupabaseClient
   subjectId: string
 }): Promise<void> {
-  await supabase.from('study_sessions').delete().eq('subject_id', subjectId)
+  const { error } = await supabase.from('study_sessions').delete().eq('subject_id', subjectId)
+
+  if (error) report('could not clear the finished session', error)
+}
+
+/**
+ * Says what went wrong, where a deployment's logs will keep it.
+ *
+ * `console.error` rather than a thrown error or a learner-facing message: the
+ * learner can do nothing about a missing table or a refused policy, and the
+ * session in front of them still works. Whoever deployed it can, and this is
+ * the only place that knows.
+ */
+function report(what: string, error: { message: string; code?: string }): void {
+  console.error(`study_sessions: ${what} — ${error.message}`, error.code ? `(${error.code})` : '')
 }
 
 /** The stored baseline, if it is the shape this version wrote. */
