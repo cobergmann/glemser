@@ -45,7 +45,14 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
       {/* A column, so the page below the bar can grow to fill what is left of
           the viewport. Each page's <main> is `grow` rather than `min-h-dvh`
           for the same reason: a full-height page plus a bar above it would be
-          taller than the screen and scroll for no reason. */}
+          taller than the screen and scroll for no reason.
+
+          Because this is a flex column, every <main> in it is a flex item, and
+          an `mx-auto` on a flex item cancels the default cross-axis stretch:
+          the column then takes its width from its content, up to `max-w-xl`.
+          That is why each one also carries `w-full`. Without it the measure
+          changes with whatever is on screen — a card visibly widened when its
+          answer was revealed. */}
       <body className="flex min-h-dvh flex-col antialiased">
         <NavBar items={items} />
         {children}

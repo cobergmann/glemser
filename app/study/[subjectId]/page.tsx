@@ -46,7 +46,7 @@ export default async function SubjectSessionPage({
 
   if (queue.length === 0) {
     return (
-      <main className="mx-auto flex grow max-w-xl flex-col justify-center gap-4 px-4">
+      <main className="mx-auto flex w-full grow max-w-xl flex-col justify-center gap-4 px-4">
         <h1 className="text-2xl font-semibold tracking-tight">Nothing to study</h1>
         <p className="text-sm opacity-70">
           Every card in this subject is suspended, or the subject has none yet.

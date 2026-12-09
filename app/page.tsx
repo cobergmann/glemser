@@ -12,7 +12,7 @@ export default async function Home() {
   const { subjects, streakDays, streakCountsToday, nextExam } = await getEntryState()
 
   return (
-    <main className="mx-auto flex grow max-w-xl flex-col justify-center gap-6 px-4">
+    <main className="mx-auto flex w-full grow max-w-xl flex-col justify-center gap-6 px-4">
       <div className="flex flex-col gap-2">
         <h1 className="text-2xl font-semibold tracking-tight">Glemser</h1>
         {nextExam && (
