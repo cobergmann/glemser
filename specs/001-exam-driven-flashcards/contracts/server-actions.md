@@ -72,6 +72,11 @@ Session resume (FR-032) needs no stored session: because the queue is derived fr
 every call, a card already graded has moved out of today's window and a card graded Again has
 a due time minutes away, so reopening the app offers exactly the cards still outstanding.
 
+_Amended 2026-12-09, spec 026._ True of `scheduled` and no longer true of `subject`, which
+draws every unsuspended card in the subject regardless of `due` — so derivation offers the
+subject from the top. A subject session stores its arrangement in `study_sessions`, written
+by `POST /api/grades` with the grade it belongs to and read back when the subject is opened.
+
 ### `getReadiness(): Promise<SubjectReadiness[]>`
 
 ```ts

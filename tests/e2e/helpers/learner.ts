@@ -541,3 +541,46 @@ export async function reviewsFor(cardId: string): Promise<ReviewRecord[]> {
     scheduledDays: row.scheduled_days,
   }))
 }
+
+/** The stored session for a learner and subject, or null (spec 026). */
+export async function studySession(
+  learnerId: string,
+  subjectId: string,
+): Promise<{ day: string; passNumber: number; cardIds: string[] } | null> {
+  const { rows } = await db().query<{
+    day: Date | string
+    position: { passNumber: number; cardIds: string[] }
+  }>(`select day, position from study_sessions where learner_id = $1 and subject_id = $2`, [
+    learnerId,
+    subjectId,
+  ])
+  if (rows.length === 0) return null
+
+  const { day, position } = rows[0]
+  return {
+    // node-postgres hands back a DATE as a Date at local midnight, so the day
+    // is read from the local parts rather than through toISOString.
+    day:
+      typeof day === 'string'
+        ? day.slice(0, 10)
+        : `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`,
+    passNumber: position.passNumber,
+    cardIds: position.cardIds,
+  }
+}
+
+/**
+ * Backdates a stored session, standing in for leaving one unfinished overnight
+ * (FR-141). Faster and far steadier than moving the clock.
+ */
+export async function backdateStudySession(
+  learnerId: string,
+  subjectId: string,
+  day: string,
+): Promise<void> {
+  const { rowCount } = await db().query(
+    `update study_sessions set day = $3 where learner_id = $1 and subject_id = $2`,
+    [learnerId, subjectId, day],
+  )
+  if (rowCount === 0) throw new Error(`no stored session for subject ${subjectId}`)
+}

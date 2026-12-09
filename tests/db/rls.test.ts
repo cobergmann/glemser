@@ -25,6 +25,7 @@ import {
   seedDeck,
   setCardState,
   addReview,
+  addStudySession,
 } from './helpers'
 
 /** Everything in `public`. Each is checked for a policy; none may be bare. */
@@ -37,18 +38,26 @@ const ALL_TABLES = [
   'card_states',
   'reviews',
   'deck_curators',
+  'study_sessions',
 ]
 
 /** The one deck. Read by everyone signed in; written only by a curator. */
 const DECK_TABLES = ['subjects', 'chapters', 'cards']
 
 /** One account's own. Nobody else may see a row of these. */
-const PROGRESS_TABLES = ['learner_settings', 'import_batches', 'card_states', 'reviews']
+const PROGRESS_TABLES = [
+  'learner_settings',
+  'import_batches',
+  'card_states',
+  'reviews',
+  'study_sessions',
+]
 
 let mine: string
 let theirs: string
 let curator: string
 let theirCardId: string
+let theirSubjectId: string
 
 beforeAll(async () => {
   mine = await createLearner()
@@ -60,6 +69,7 @@ beforeAll(async () => {
   // shared, so the cards are mine to read too — the history is not.
   const deck = await seedDeck({ examDate: '2026-12-14', cardCount: 2 })
   theirCardId = deck.cardIds[0]
+  theirSubjectId = deck.subjectId
 
   await setCardState(theirs, theirCardId, {
     due: '2026-11-14T09:00:00Z',
@@ -70,6 +80,13 @@ beforeAll(async () => {
     grade: 3,
     mode: 'scheduled',
     reviewedAt: '2026-11-14T09:00:00Z',
+  })
+  // An open session of theirs, so the isolation check below has something to
+  // fail on. Nothing in the interface may reveal that another learner exists,
+  // and a session is no exception (spec 026, FR-086).
+  await addStudySession(theirs, theirSubjectId, {
+    day: '2026-11-14',
+    cardIds: deck.cardIds,
   })
 })
 
@@ -429,5 +446,73 @@ describe('constraints that protect history', () => {
         [deck.subjectId, deck.chapterId],
       ),
     ).rejects.toThrow(/check constraint/i)
+  })
+})
+
+describe('a stored session is the learner own', () => {
+  it('lets a learner write and read back their own session', async () => {
+    const deck = await seedDeck({ examDate: '2026-12-20', cardCount: 3 })
+
+    await asLearner(mine, async (client) => {
+      await client.query(
+        `insert into study_sessions (learner_id, subject_id, day, position, baseline)
+         values ($1, $2, '2026-12-09', $3::jsonb, '[]'::jsonb)`,
+        [
+          mine,
+          deck.subjectId,
+          JSON.stringify({ passNumber: 1, cardIds: deck.cardIds, grades: [], reviewIds: [] }),
+        ],
+      )
+
+      const { rows } = await client.query<{ day: string; position: { passNumber: number } }>(
+        `select day, position from study_sessions where subject_id = $1`,
+        [deck.subjectId],
+      )
+      expect(rows).toHaveLength(1)
+      expect(rows[0].position.passNumber).toBe(1)
+    })
+  })
+
+  it('refuses a session written against another learner', async () => {
+    const deck = await seedDeck({ examDate: null, cardCount: 1 })
+
+    await expect(
+      asLearner(mine, (client) =>
+        client.query(
+          `insert into study_sessions (learner_id, subject_id, day, position, baseline)
+           values ($1, $2, '2026-12-09', '{}'::jsonb, '[]'::jsonb)`,
+          [theirs, deck.subjectId],
+        ),
+      ),
+    ).rejects.toThrow(/row-level security/i)
+  })
+
+  it('holds one session per learner and subject, so a second grade overwrites the first', async () => {
+    const deck = await seedDeck({ examDate: null, cardCount: 2 })
+
+    await asLearner(mine, async (client) => {
+      const write = (passNumber: number) =>
+        client.query(
+          `insert into study_sessions (learner_id, subject_id, day, position, baseline)
+           values ($1, $2, '2026-12-09', $3::jsonb, '[]'::jsonb)
+           on conflict (learner_id, subject_id) do update set position = excluded.position`,
+          [
+            mine,
+            deck.subjectId,
+            JSON.stringify({ passNumber, cardIds: [], grades: [], reviewIds: [] }),
+          ],
+        )
+
+      await write(1)
+      await write(4)
+
+      const { rows } = await client.query<{ count: string; position: { passNumber: number } }>(
+        `select count(*) over ()::text as count, position
+         from study_sessions where subject_id = $1`,
+        [deck.subjectId],
+      )
+      expect(rows).toHaveLength(1)
+      expect(rows[0].position.passNumber).toBe(4)
+    })
   })
 })

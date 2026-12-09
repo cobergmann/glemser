@@ -2,6 +2,9 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { requireLearner } from '@/lib/auth/session'
+import { createClient } from '@/lib/supabase/server'
+import { learnerTimeZone } from '@/lib/review/store'
+import { openSession } from '@/lib/review/session-store'
 import { getSessionQueue } from '@/lib/actions/getSessionQueue'
 import { getReadiness } from '@/lib/actions/getReadiness'
 import { StudySession } from '../session'
@@ -34,7 +37,9 @@ export default async function SubjectSessionPage({
   // Readiness as it stands before the first card is shown. The summary at the
   // end compares against this, so the movement it reports is this session's
   // and the "before" figure is one the server measured rather than one
-  // reconstructed afterwards (FR-043).
+  // reconstructed afterwards (FR-043). Since spec 026 it is measured once per
+  // session and stored, not once per page view, so an interrupted session
+  // still reports the whole sitting (FR-143).
   const [queue, readiness] = await Promise.all([
     getSessionQueue({ mode: 'subject', subjectId }),
     getReadiness(),
@@ -58,11 +63,26 @@ export default async function SubjectSessionPage({
     )
   }
 
-  const baseline = readiness.map((subject) => ({
+  const measured = readiness.map((subject) => ({
     subjectId: subject.subjectId,
     subject: subject.subject,
     confident: subject.confident,
   }))
 
-  return <StudySession initialQueue={queue} baseline={baseline} />
+  // Opening the subject either picks up today's session or starts one. The
+  // write happens here rather than on the first grade so that the baseline is
+  // the readiness of a session that has not been graded yet — which is the
+  // only moment it can honestly be measured.
+  const { supabase } = await createClient()
+  const { resume, baseline } = await openSession({
+    supabase,
+    timeZone: await learnerTimeZone(supabase),
+    subjectId,
+    queueIds: queue.map((queued) => queued.cardId),
+    baseline: measured,
+  })
+
+  return (
+    <StudySession initialQueue={queue} subjectId={subjectId} baseline={baseline} resume={resume} />
+  )
 }

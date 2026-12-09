@@ -45,15 +45,15 @@ as well would be a second copy of something already determined by the grades bes
 
 ## Shape of the change
 
-| Area       | File                                   | Change                                                                    |
-| ---------- | -------------------------------------- | ------------------------------------------------------------------------- |
-| Position   | `lib/study/position.ts`                | New. Pure: the shape, its schema, resume against a queue, day comparison. |
-| Store      | `lib/review/session-store.ts`          | New. `openSession`, `writePosition`. The only SQL.                        |
-| Grades     | `app/api/grades/route.ts`              | Accept an optional `position`; upsert it with the applied grades.          |
-| Page       | `app/study/[subjectId]/page.tsx`       | Open or resume the session; pass the opening state down.                  |
-| Runner     | `app/study/session.tsx`                | Take an opening position; send the current one with every flush.          |
-| Summary    | `lib/actions/getSessionSummary.ts`     | Unchanged signature; the page now sources `before` from the stored row.   |
-| Database   | one migration                          | `study_sessions`, its policy, its index.                                  |
+| Area     | File                               | Change                                                                    |
+| -------- | ---------------------------------- | ------------------------------------------------------------------------- |
+| Position | `lib/study/position.ts`            | New. Pure: the shape, its schema, resume against a queue, day comparison. |
+| Store    | `lib/review/session-store.ts`      | New. `openSession`, `writePosition`. The only SQL.                        |
+| Grades   | `app/api/grades/route.ts`          | Accept an optional `position`; upsert it with the applied grades.         |
+| Page     | `app/study/[subjectId]/page.tsx`   | Open or resume the session; pass the opening state down.                  |
+| Runner   | `app/study/session.tsx`            | Take an opening position; send the current one with every flush.          |
+| Summary  | `lib/actions/getSessionSummary.ts` | Unchanged signature; the page now sources `before` from the stored row.   |
+| Database | one migration                      | `study_sessions`, its policy, its index.                                  |
 
 ## The row
 

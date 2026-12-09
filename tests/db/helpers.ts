@@ -199,3 +199,35 @@ export async function addReview(
     [learnerId, cardId, review.grade, review.mode, review.reviewedAt],
   )
 }
+
+/**
+ * Stores a session position for one learner and subject (spec 026).
+ *
+ * As the learner rather than the owner, because the point of the fixture is
+ * that the policy allows a learner to write their own.
+ */
+export async function addStudySession(
+  learnerId: string,
+  subjectId: string,
+  session: { day: string; cardIds: string[] },
+): Promise<void> {
+  await pool.query(
+    `insert into study_sessions (learner_id, subject_id, day, position, baseline)
+     values ($1, $2, $3, $4::jsonb, $5::jsonb)
+     on conflict (learner_id, subject_id) do update set
+       day = excluded.day,
+       position = excluded.position`,
+    [
+      learnerId,
+      subjectId,
+      session.day,
+      JSON.stringify({
+        passNumber: 1,
+        cardIds: session.cardIds,
+        grades: [],
+        reviewIds: [],
+      }),
+      JSON.stringify([]),
+    ],
+  )
+}

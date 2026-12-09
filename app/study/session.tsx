@@ -12,6 +12,11 @@
  * to space honestly. `lib/scheduler/piles.ts` decides all three of those, and
  * this file only arranges cards and draws the result.
  *
+ * The arrangement is stored as well as the grades (spec 026). It travels in
+ * the same request the grade does, so resuming costs no request per card, and
+ * the session this file opens with is whatever was left behind — see
+ * `lib/study/position.ts` for what is kept and why the index is not among it.
+ *
  * A grade is recorded in the buffer the moment it is given and the card
  * advances at once; saving happens behind that (FR-031). This is the one
  * place in the application where optimism is right: the learner has already
@@ -21,7 +26,7 @@
  * otherwise, never before.
  */
 
-import { useCallback, useEffect, useRef, useState, useTransition } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react'
 import Link from 'next/link'
 import { CardFace } from '@/components/CardFace'
 import { GradeBar } from '@/components/GradeBar'
@@ -46,30 +51,68 @@ import {
   type FlushResponse,
 } from '@/lib/review/buffer'
 import type { Grade } from '@/lib/scheduler/scheduler'
+import { finishSession } from '@/lib/actions/finishSession'
+import type { ResumedPosition, StoredPosition } from '@/lib/study/position'
 
 const GRADES_ENDPOINT = '/api/grades'
 
 type Props = {
   initialQueue: QueuedCard[]
+  /** The subject this session is (FR-136). The stored session is keyed on it. */
+  subjectId: string
   /**
-   * Readiness as the server rendered it when this session opened — the
-   * "before" half of FR-043's movement.
+   * Readiness as it stood when this session opened — the "before" half of
+   * FR-043's movement. Since spec 026 it comes from the stored session rather
+   * than from this render, so an interrupted session reports the whole sitting
+   * (FR-143).
    */
   baseline?: SubjectConfidence[]
+  /**
+   * What was left behind, or null to open on `initialQueue`. A resumed pass
+   * has already been filtered against the cards still on offer.
+   */
+  resume?: ResumedPosition | null
 }
 
 /** Every grade is a scheduled review now that the drill is gone (FR-138). */
 const MODE = 'scheduled' as const
 
-export function StudySession({ initialQueue, baseline = [] }: Props) {
+export function StudySession({ initialQueue, subjectId, baseline = [], resume }: Props) {
+  // Every card of the subject, so a later pass can be rebuilt from the ids
+  // `sortPass` returns without another request — and so a resumed pass can be
+  // rebuilt from the ids that were stored. A memo rather than a ref: the
+  // opening state is derived from it during render, which a ref may not be.
+  const byId = useMemo(
+    () => new Map(initialQueue.map((queued) => [queued.cardId, queued])),
+    [initialQueue],
+  )
+
   /** The cards of the pass in progress, in the order they are met. */
-  const [pass, setPass] = useState(initialQueue)
-  const [passNumber, setPassNumber] = useState(1)
-  const [index, setIndex] = useState(0)
+  const [pass, setPass] = useState<QueuedCard[]>(() =>
+    resume ? resume.pass.flatMap((cardId) => byId.get(cardId) ?? []) : initialQueue,
+  )
+  const [passNumber, setPassNumber] = useState(resume?.passNumber ?? 1)
   /** This pass's grades, in order: the pile bar and the sort both read them. */
-  const [passGrades, setPassGrades] = useState<GradedCard[]>([])
-  /** Null while the pass is running; set the moment its last card is graded. */
-  const [decision, setDecision] = useState<PassDecision | null>(null)
+  const [passGrades, setPassGrades] = useState<GradedCard[]>(resume?.grades ?? [])
+  /**
+   * Null while the pass is running; set the moment its last card is graded.
+   *
+   * Seeded on resume rather than stored. A pass whose every card was graded
+   * before the interruption is a pass at its boundary, and `decideNextPass`
+   * derives that from the grades beside it — storing the decision too would be
+   * a second copy of something already determined.
+   *
+   * A resumed pass with nothing left in it — every one of its cards suspended
+   * or dropped from the deck meanwhile — satisfies this too, and lands on the
+   * end screen. That matters because the end screen is what forgets the stored
+   * session: without it the subject would resume into an empty pass until
+   * midnight, with no way to study it again today.
+   */
+  const [decision, setDecision] = useState<PassDecision | null>(() =>
+    resume && resume.grades.length >= resume.pass.length
+      ? decideNextPass(sortPass(resume.grades).again)
+      : null,
+  )
   const [revealed, setRevealed] = useState(false)
   const [buffer, setBuffer] = useState<BufferState>(emptyBuffer)
   /**
@@ -77,7 +120,7 @@ export function StudySession({ initialQueue, baseline = [] }: Props) {
    * built by asking the server which of these it actually stored, rather than
    * from a count kept here (FR-043).
    */
-  const [graded, setGraded] = useState<string[]>([])
+  const [graded, setGraded] = useState<string[]>(resume?.reviewIds ?? [])
   const [summary, setSummary] = useState<SessionSummary | null>(null)
   const [summaryFailed, setSummaryFailed] = useState(false)
   const summaryRequested = useRef(false)
@@ -93,13 +136,50 @@ export function StudySession({ initialQueue, baseline = [] }: Props) {
   const flushAgain = useRef(false)
   const flushRef = useRef<() => void>(() => {})
 
+  /**
+   * Where the session stands, for the next flush to carry (FR-140).
+   *
+   * A ref for the same reason `bufferRef` is one: the handlers bound to
+   * `window` and the flush itself read it at event time, long after the render
+   * that registered them. Synced in an effect declared *above* the flush
+   * effect, because effects run in declaration order — so by the time a buffer
+   * change triggers a flush, this already holds the grade that caused it.
+   */
+  const sessionRef = useRef<{ subjectId: string; position: StoredPosition }>({
+    subjectId,
+    position: {
+      passNumber,
+      cardIds: pass.map((queued) => queued.cardId),
+      grades: passGrades,
+      reviewIds: graded,
+    },
+  })
+
   useEffect(() => {
     bufferRef.current = buffer
   }, [buffer])
 
-  // Every card of the subject, so a later pass can be rebuilt from the ids
-  // `sortPass` returns without another request.
-  const byId = useRef(new Map(initialQueue.map((queued) => [queued.cardId, queued])))
+  useEffect(() => {
+    sessionRef.current = {
+      subjectId,
+      position: {
+        passNumber,
+        cardIds: pass.map((queued) => queued.cardId),
+        grades: passGrades,
+        reviewIds: graded,
+      },
+    }
+  }, [subjectId, passNumber, pass, passGrades, graded])
+
+  /**
+   * How far through the pass the learner is.
+   *
+   * Derived, not held. A pass is graded strictly in order, one grade per card,
+   * so the count of grades *is* the position — and keeping it as state as well
+   * would be two facts that could disagree, including across the stored
+   * session that now has to reproduce them.
+   */
+  const index = passGrades.length
 
   const card = pass[index]
 
@@ -121,7 +201,7 @@ export function StudySession({ initialQueue, baseline = [] }: Props) {
       const response = await fetch(GRADES_ENDPOINT, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ events }),
+        body: JSON.stringify({ events, session: sessionRef.current }),
         keepalive: true,
       })
       if (!response.ok) return
@@ -175,7 +255,9 @@ export function StudySession({ initialQueue, baseline = [] }: Props) {
     function drain() {
       const events = flushOrder(bufferRef.current)
       if (events.length === 0) return
-      const body = new Blob([JSON.stringify({ events })], { type: 'application/json' })
+      const body = new Blob([JSON.stringify({ events, session: sessionRef.current })], {
+        type: 'application/json',
+      })
       navigator.sendBeacon(GRADES_ENDPOINT, body)
     }
 
@@ -229,6 +311,19 @@ export function StudySession({ initialQueue, baseline = [] }: Props) {
     })
   }, [finished, buffer, graded, passNumber, baseline, startSummary])
 
+  // A session that has ended has nothing to resume, so the stored row goes.
+  // Without this, re-entering the subject later the same day would resume the
+  // end screen instead of starting a sitting (spec 026).
+  const finishRequested = useRef(false)
+  useEffect(() => {
+    if (!finished || finishRequested.current) return
+    finishRequested.current = true
+    void finishSession({ subjectId }).catch(() => {
+      // The session is over and nothing depends on this; the row is replaced
+      // the next time the subject is opened in any case.
+    })
+  }, [finished, subjectId])
+
   const grade = useCallback(
     (value: Grade) => {
       if (!card) return
@@ -255,7 +350,6 @@ export function StudySession({ initialQueue, baseline = [] }: Props) {
       }
 
       setGraded((current) => [...current, event.clientReviewId])
-      setIndex((current) => current + 1)
       setRevealed(false)
     },
     [card, index, pass.length, passGrades],
@@ -265,13 +359,12 @@ export function StudySession({ initialQueue, baseline = [] }: Props) {
   const nextPass = useCallback(() => {
     if (decision?.next !== 'run') return
 
-    setPass(decision.cards.flatMap((cardId) => byId.current.get(cardId) ?? []))
+    setPass(decision.cards.flatMap((cardId) => byId.get(cardId) ?? []))
     setPassNumber((current) => current + 1)
-    setIndex(0)
     setPassGrades([])
     setDecision(null)
     setRevealed(false)
-  }, [decision])
+  }, [decision, byId])
 
   // Space reveals the answer, so a desktop session is one hand and no mouse:
   // space, then 1-4 in the grade bar. Registered only while the answer is

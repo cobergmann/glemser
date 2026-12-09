@@ -17,6 +17,8 @@ import { getLearner } from '@/lib/auth/session'
 import { createClient } from '@/lib/supabase/server'
 import { createReviewStore, learnerTimeZone } from '@/lib/review/store'
 import { submitGradeWith } from '@/lib/review/submit'
+import { writePosition } from '@/lib/review/session-store'
+import { positionSchema } from '@/lib/study/position'
 
 /**
  * A session is tens of cards. The cap is high enough that no honest backlog
@@ -43,6 +45,18 @@ const gradeEvent = z.object({
 
 const payload = z.object({
   events: z.array(gradeEvent).min(1).max(MAX_EVENTS),
+  /**
+   * Validated separately, below. Where the session travels, it travels with
+   * the grade — but it must never be able to reject one: a grade cannot be
+   * asked for again and an arrangement can (FR-140, and FR-031 before it).
+   */
+  session: z.unknown().optional(),
+})
+
+/** Where the session had got to when this flush was sent (spec 026). */
+const sessionPosition = z.object({
+  subjectId: z.uuid(),
+  position: positionSchema,
 })
 
 type Result = {
@@ -109,6 +123,24 @@ export async function POST(request: Request): Promise<Response> {
       } else {
         result.failed.push({ clientReviewId: event.clientReviewId, reason: message })
       }
+    }
+  }
+
+  // After the grades, and never in their way. A rejected or unparseable
+  // position leaves the stored arrangement where it was, which resumes the
+  // session a few cards earlier — those cards are then offered again, and the
+  // grades already stored make them idempotent on arrival.
+  const session = sessionPosition.safeParse(parsed.data.session)
+  if (session.success && result.applied.length + result.alreadyApplied.length > 0) {
+    try {
+      await writePosition({
+        supabase,
+        timeZone,
+        subjectId: session.data.subjectId,
+        position: session.data.position,
+      })
+    } catch {
+      // Storing the arrangement is best-effort by design. The grades are in.
     }
   }
 

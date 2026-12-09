@@ -209,7 +209,7 @@ points system anywhere in the structure above.
 | FR-028                  | `app/page.tsx` entry screen                                                                     |
 | FR-029, FR-030          | `app/study/drill/`; `submitGrade` writes no `card_states` row in drill mode                     |
 | FR-031                  | Client grade buffer, `POST /api/grades`, `client_review_id`; R6                                 |
-| FR-032                  | Queue derived from `due` on every call, so resume needs no stored session                       |
+| FR-032                  | Derived for `scheduled`; a subject session stores its arrangement (spec 026)                    |
 | FR-034 – FR-036         | Supabase Auth (Google in the interface; see the FR-034 amendment), RLS on all tables; R2, R10   |
 | FR-037                  | Web app manifest and hand-written shell service worker; R7                                      |
 | FR-038                  | `GET /api/export`                                                                               |
