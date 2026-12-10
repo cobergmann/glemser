@@ -1,15 +1,20 @@
 'use server'
 
 /**
- * The whole queue in one request, so advancing between cards never waits on
+ * The whole stack in one request, so advancing between cards never waits on
  * the network (contracts/server-actions.md). A session is tens of cards of
  * text; the round trip costs more than the payload.
  *
- * Ordering is lib/scheduler/queue.ts, not SQL: it is the application's one
- * real editorial decision, and it is unit-tested there against the scenarios
- * in the spec rather than being re-expressed in an ORDER BY nobody can test.
- * The subject queue is the same arrangement — scope and order decided by
- * `orderSubjectQueue`, with this file doing nothing but fetch and map.
+ * What the stack holds and how it is ordered is `lib/scheduler/queue.ts`, not
+ * SQL: it is the application's one real editorial decision, and it is
+ * unit-tested there against the scenarios in the spec rather than being
+ * re-expressed in an ORDER BY nobody can test. This file fetches, maps, and
+ * nothing else.
+ *
+ * Since spec 028 there is one queue rather than two. The scheduled due queue
+ * lost its last caller when the entry screen began reporting the stack each
+ * subject will actually serve (FR-148), and an unreachable second opinion
+ * about ordering is exactly what this codebase deletes rather than keeps.
  */
 
 import { requireLearner } from '@/lib/auth/session'
@@ -17,13 +22,7 @@ import { createClient } from '@/lib/supabase/server'
 import { learnerTimeZone } from '@/lib/review/store'
 import { selectAllRows } from '@/lib/supabase/page'
 import { embeddedOne } from '@/lib/supabase/embed'
-import {
-  orderDueQueue,
-  orderSubjectQueue,
-  type QueueCard,
-  type QueueSubject,
-  type SubjectCard,
-} from '@/lib/scheduler/queue'
+import { subjectStack, type SubjectCard } from '@/lib/scheduler/queue'
 
 export type QueuedCard = {
   cardId: string
@@ -36,8 +35,13 @@ export type QueuedCard = {
   dueAt: string | null
 }
 
-export type SessionQueueInput =
-  { mode: 'scheduled'; limit?: number } | { mode: 'subject'; subjectId: string; chapterId?: string }
+export type SubjectQueue = {
+  cards: QueuedCard[]
+  /** Cards of the subject resting at criterion, for FR-148's stated figure. */
+  setAside: number
+  /** When the first of them is due back, or null when none is resting. */
+  returns: string | null
+}
 
 /**
  * The signed-in learner's own row for a card, or nothing. Suspension and
@@ -66,6 +70,8 @@ type CardRow = {
   card_states: StateRow[] | StateRow | null
 }
 
+type CriterionRow = { card_id: string; at_criterion: boolean; failed_days: number }
+
 const FSRS_STATE_NEW = 0
 
 const CARD_COLUMNS =
@@ -73,75 +79,38 @@ const CARD_COLUMNS =
   ' subjects!inner(name, exam_date), chapters!inner(name),' +
   ' card_states(due, last_grade, fsrs_card, suspended, flagged)'
 
-export async function getSessionQueue(input: SessionQueueInput): Promise<QueuedCard[]> {
-  await requireLearner()
+type Supabase = Awaited<ReturnType<typeof createClient>>['supabase']
 
-  const { supabase } = await createClient()
-  const timeZone = await learnerTimeZone(supabase)
-
-  // Paged rather than a plain select: PostgREST caps one response, and a
-  // truncated queue would present itself as the whole of today's work.
-  const rows = await selectAllRows<CardRow>((from, to) => {
-    // Suspended cards are dropped by `orderDueQueue` and `orderSubjectQueue`,
-    // which both already take suspension as an input — and the flag is now on
-    // the learner's own row, where a filter on the embed could not tell
-    // "not suspended" from "no row yet".
+/**
+ * Paged rather than a plain select: PostgREST caps one response, and a
+ * truncated queue would present itself as the whole of today's work.
+ */
+function loadCards(supabase: Supabase, subjectId?: string) {
+  return selectAllRows<CardRow>((from, to) => {
     const query = supabase.from('cards').select(CARD_COLUMNS).order('id', { ascending: true })
-
-    return (input.mode === 'subject' ? query.eq('subject_id', input.subjectId) : query).range(
-      from,
-      to,
-    )
-  })
-
-  const ordered =
-    input.mode === 'subject'
-      ? orderSubjectQueue(subjectCards(rows), {
-          subjectId: input.subjectId,
-          chapterId: input.chapterId,
-        })
-      : orderDueQueue(dueCards(rows), subjectsOf(rows), { now: new Date(), timeZone })
-
-  const byId = new Map(rows.map((row) => [row.id, row]))
-  // Only the scheduled queue takes a limit, per the contract. A subject is a
-  // scope the learner chose, and silently serving part of it would be a lie
-  // about what they asked for.
-  const limit = input.mode === 'scheduled' ? input.limit : undefined
-  const limited = limit ? ordered.slice(0, limit) : ordered
-
-  return limited.flatMap((queued) => {
-    const row = byId.get(queued.cardId)
-    if (!row) return []
-    return [
-      {
-        cardId: row.id,
-        subjectId: row.subject_id,
-        subject: row.subjects.name,
-        chapter: row.chapters.name,
-        question: row.question,
-        answer: row.answer,
-        flagged: embeddedOne(row.card_states)?.flagged ?? false,
-        dueAt: queued.dueAt,
-      },
-    ]
+    return (subjectId ? query.eq('subject_id', subjectId) : query).range(from, to)
   })
 }
 
-function subjectsOf(rows: readonly CardRow[]): QueueSubject[] {
-  const subjects = new Map<string, QueueSubject>()
-  for (const row of rows) {
-    if (!subjects.has(row.subject_id)) {
-      subjects.set(row.subject_id, {
-        subjectId: row.subject_id,
-        examDate: row.subjects.exam_date,
-      })
-    }
-  }
-  return [...subjects.values()]
+/**
+ * Criterion as `card_criterion` decides it. Only cards with history appear, so
+ * a card missing from this map has never been reviewed — which is the same
+ * thing the view would say about it, without a row to say it with.
+ */
+async function loadCriterion(supabase: Supabase): Promise<Map<string, CriterionRow>> {
+  const rows = await selectAllRows<CriterionRow>((from, to) =>
+    supabase
+      .from('card_criterion')
+      .select('card_id, at_criterion, failed_days')
+      .order('card_id', { ascending: true })
+      .range(from, to),
+  )
+  return new Map(rows.map((row) => [row.card_id, row]))
 }
 
-function queueCard(row: CardRow): QueueCard {
+function subjectCard(row: CardRow, criterion: Map<string, CriterionRow>): SubjectCard {
   const state = embeddedOne(row.card_states)
+  const seen = criterion.get(row.id)
 
   return {
     cardId: row.id,
@@ -154,18 +123,90 @@ function queueCard(row: CardRow): QueueCard {
     state: state?.fsrs_card?.state ?? FSRS_STATE_NEW,
     lastGrade: state?.last_grade ?? null,
     suspended: state?.suspended ?? false,
-  }
-}
-
-function dueCards(rows: readonly CardRow[]): QueueCard[] {
-  return rows.map(queueCard)
-}
-
-function subjectCards(rows: readonly CardRow[]): SubjectCard[] {
-  return rows.map((row) => ({
-    ...queueCard(row),
     chapterId: row.chapter_id,
     chapter: row.chapters.name,
     externalId: row.external_id,
-  }))
+    atCriterion: seen?.at_criterion ?? false,
+    failedDays: seen?.failed_days ?? 0,
+  }
+}
+
+export async function getSubjectQueue(input: {
+  subjectId: string
+  chapterId?: string
+}): Promise<SubjectQueue> {
+  await requireLearner()
+
+  const { supabase } = await createClient()
+  const timeZone = await learnerTimeZone(supabase)
+
+  const [rows, criterion] = await Promise.all([
+    loadCards(supabase, input.subjectId),
+    loadCriterion(supabase),
+  ])
+
+  const stack = subjectStack(
+    rows.map((row) => subjectCard(row, criterion)),
+    {
+      subjectId: input.subjectId,
+      chapterId: input.chapterId,
+      examDate: rows[0]?.subjects.exam_date ?? null,
+      now: new Date(),
+      timeZone,
+    },
+  )
+
+  const byId = new Map(rows.map((row) => [row.id, row]))
+
+  return {
+    setAside: stack.setAside,
+    returns: stack.returns,
+    cards: stack.cards.flatMap((queued) => {
+      const row = byId.get(queued.cardId)
+      if (!row) return []
+      return [
+        {
+          cardId: row.id,
+          subjectId: row.subject_id,
+          subject: row.subjects.name,
+          chapter: row.chapters.name,
+          question: row.question,
+          answer: row.answer,
+          flagged: embeddedOne(row.card_states)?.flagged ?? false,
+          dueAt: queued.dueAt,
+        },
+      ]
+    }),
+  }
+}
+
+/**
+ * How many cards each subject's next sitting holds (FR-148).
+ *
+ * One load for every subject rather than one per subject, and the same
+ * `subjectStack` the session itself runs — so the number on the entry screen
+ * cannot disagree with the stack behind it, which is the whole of SC-044.
+ */
+export async function getSubjectStacks(): Promise<Record<string, number>> {
+  await requireLearner()
+
+  const { supabase } = await createClient()
+  const timeZone = await learnerTimeZone(supabase)
+  const now = new Date()
+
+  const [rows, criterion] = await Promise.all([loadCards(supabase), loadCriterion(supabase)])
+
+  const cards = rows.map((row) => subjectCard(row, criterion))
+  const examDates = new Map(rows.map((row) => [row.subject_id, row.subjects.exam_date]))
+
+  const sizes: Record<string, number> = {}
+  for (const subjectId of examDates.keys()) {
+    sizes[subjectId] = subjectStack(cards, {
+      subjectId,
+      examDate: examDates.get(subjectId) ?? null,
+      now,
+      timeZone,
+    }).cards.length
+  }
+  return sizes
 }

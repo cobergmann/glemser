@@ -1,129 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import {
-  orderDueQueue,
-  orderSubjectQueue,
-  type SubjectCard,
-  type QueueCard,
-  type QueueSubject,
-} from '@/lib/scheduler/queue'
+import { subjectStack, type SubjectCard, type StackScope } from '@/lib/scheduler/queue'
 
 const TZ = 'Europe/London'
 const NOW = new Date('2026-11-14T09:00:00.000Z')
-
-const subjects: QueueSubject[] = [
-  { subjectId: 'prog', examDate: '2026-12-14' }, // nearest exam
-  { subjectId: 'caos', examDate: '2026-12-15' },
-  { subjectId: 'algo', examDate: null }, // May, date not yet published
-  { subjectId: 'past', examDate: '2026-10-01' }, // already examined
-]
-
-function card(partial: Partial<QueueCard> & { cardId: string; subjectId: string }): QueueCard {
-  return {
-    dueAt: '2026-11-13T09:00:00.000Z',
-    state: 2,
-    lastGrade: 3,
-    suspended: false,
-    ...partial,
-  }
-}
-
-describe('subject ordering', () => {
-  it('serves the nearest future exam first', () => {
-    const queue = orderDueQueue(
-      [
-        card({ cardId: 'a', subjectId: 'algo' }),
-        card({ cardId: 'b', subjectId: 'caos' }),
-        card({ cardId: 'c', subjectId: 'prog' }),
-      ],
-      subjects,
-      { now: NOW, timeZone: TZ },
-    )
-    expect(queue.map((c) => c.subjectId)).toEqual(['prog', 'caos', 'algo'])
-  })
-
-  it('puts subjects with no exam date ahead of subjects already examined', () => {
-    const queue = orderDueQueue(
-      [card({ cardId: 'a', subjectId: 'past' }), card({ cardId: 'b', subjectId: 'algo' })],
-      subjects,
-      { now: NOW, timeZone: TZ },
-    )
-    expect(queue.map((c) => c.subjectId)).toEqual(['algo', 'past'])
-  })
-})
-
-describe('ordering within a subject', () => {
-  it('puts lapsed cards first, then longest overdue, then unseen', () => {
-    const queue = orderDueQueue(
-      [
-        card({ cardId: 'unseen', subjectId: 'prog', state: 0, lastGrade: null, dueAt: null }),
-        card({ cardId: 'recent', subjectId: 'prog', dueAt: '2026-11-14T08:00:00.000Z' }),
-        card({ cardId: 'ancient', subjectId: 'prog', dueAt: '2026-10-20T09:00:00.000Z' }),
-        card({ cardId: 'lapsed', subjectId: 'prog', lastGrade: 1 }),
-      ],
-      subjects,
-      { now: NOW, timeZone: TZ },
-    )
-    expect(queue.map((c) => c.cardId)).toEqual(['lapsed', 'ancient', 'recent', 'unseen'])
-  })
-
-  it('is deterministic when two cards tie', () => {
-    const cards = [
-      card({ cardId: 'bbb', subjectId: 'prog' }),
-      card({ cardId: 'aaa', subjectId: 'prog' }),
-    ]
-    const first = orderDueQueue(cards, subjects, { now: NOW, timeZone: TZ })
-    const second = orderDueQueue([...cards].reverse(), subjects, { now: NOW, timeZone: TZ })
-    expect(first.map((c) => c.cardId)).toEqual(['aaa', 'bbb'])
-    expect(second.map((c) => c.cardId)).toEqual(['aaa', 'bbb'])
-  })
-})
-
-describe('what the queue excludes', () => {
-  it('excludes suspended cards', () => {
-    const queue = orderDueQueue(
-      [
-        card({ cardId: 'live', subjectId: 'prog' }),
-        card({ cardId: 'suspended', subjectId: 'prog', suspended: true }),
-      ],
-      subjects,
-      { now: NOW, timeZone: TZ },
-    )
-    expect(queue.map((c) => c.cardId)).toEqual(['live'])
-  })
-
-  it('excludes cards not due until after today', () => {
-    const queue = orderDueQueue(
-      [
-        card({ cardId: 'today', subjectId: 'prog', dueAt: '2026-11-14T22:00:00.000Z' }),
-        card({ cardId: 'tomorrow', subjectId: 'prog', dueAt: '2026-11-15T07:00:00.000Z' }),
-      ],
-      subjects,
-      { now: NOW, timeZone: TZ },
-    )
-    expect(queue.map((c) => c.cardId)).toEqual(['today'])
-  })
-
-  it('includes unseen cards, since there is no new-card cap', () => {
-    const queue = orderDueQueue(
-      [card({ cardId: 'unseen', subjectId: 'prog', state: 0, lastGrade: null, dueAt: null })],
-      subjects,
-      { now: NOW, timeZone: TZ },
-    )
-    expect(queue).toHaveLength(1)
-  })
-
-  it('ignores cards whose subject is unknown rather than throwing', () => {
-    const queue = orderDueQueue([card({ cardId: 'orphan', subjectId: 'ghost' })], subjects, {
-      now: NOW,
-      timeZone: TZ,
-    })
-    expect(queue).toHaveLength(0)
-  })
-})
+const EXAM = '2026-12-14'
 
 /**
- * The subject queue: every unsuspended card in the subject, due or not — the
- * opening pass of a pile session.
+ * A card already learned and resting: recalled on three separate days, not
+ * failed, and not due for months. Every case below is this card with one
+ * thing changed, so what each test is about is the override and nothing else.
  */
 function subjectCard(
   partial: Partial<SubjectCard> & { cardId: string; externalId: number },
@@ -132,77 +17,215 @@ function subjectCard(
     subjectId: 'prog',
     chapterId: 'collections',
     chapter: 'Collections',
-    dueAt: '2027-06-01T09:00:00.000Z', // months away: nothing here is due
+    dueAt: '2027-06-01T09:00:00.000Z',
     state: 2,
     lastGrade: 3,
     suspended: false,
+    atCriterion: true,
+    failedDays: 0,
     ...partial,
   }
 }
 
-describe('subject scope', () => {
-  it('offers every card in the chapter regardless of due date', () => {
-    const queue = orderSubjectQueue(
+/** In the stack: short of criterion, so its due date is beside the point. */
+function working(
+  partial: Partial<SubjectCard> & { cardId: string; externalId: number },
+): SubjectCard {
+  return subjectCard({ atCriterion: false, ...partial })
+}
+
+function scope(partial: Partial<StackScope> = {}): StackScope {
+  return { subjectId: 'prog', examDate: EXAM, now: NOW, timeZone: TZ, ...partial }
+}
+
+describe('ordering by prospect (FR-144)', () => {
+  it('opens with what was failed last time, then unseen, then held, then stubborn', () => {
+    const stack = subjectStack(
       [
-        subjectCard({ cardId: 'a', externalId: 2 }),
-        subjectCard({ cardId: 'b', externalId: 1 }),
-        subjectCard({ cardId: 'c', externalId: 3, dueAt: null, state: 0, lastGrade: null }),
+        working({ cardId: 'held', externalId: 1, lastGrade: 3 }),
+        working({ cardId: 'stubborn', externalId: 2, lastGrade: 1, failedDays: 3 }),
+        working({ cardId: 'unseen', externalId: 3, state: 0, lastGrade: null, dueAt: null }),
+        working({ cardId: 'shaky', externalId: 4, lastGrade: 1 }),
       ],
-      { subjectId: 'prog', chapterId: 'collections' },
+      scope(),
     )
-    expect(queue.map((card) => card.cardId)).toEqual(['b', 'a', 'c'])
+    expect(stack.cards.map((card) => card.cardId)).toEqual(['shaky', 'unseen', 'held', 'stubborn'])
   })
 
-  it('keeps to the chapter asked for', () => {
-    const queue = orderSubjectQueue(
+  it('counts a card graded Hard as one that was missed', () => {
+    const stack = subjectStack(
       [
-        subjectCard({ cardId: 'in', externalId: 1 }),
-        subjectCard({ cardId: 'out', externalId: 2, chapterId: 'generics', chapter: 'Generics' }),
+        working({ cardId: 'good', externalId: 1, lastGrade: 3 }),
+        working({ cardId: 'hard', externalId: 2, lastGrade: 2 }),
       ],
-      { subjectId: 'prog', chapterId: 'collections' },
+      scope(),
     )
-    expect(queue.map((card) => card.cardId)).toEqual(['in'])
+    expect(stack.cards[0].cardId).toBe('hard')
   })
 
-  it('takes a whole subject in chapter order when no chapter is named', () => {
-    const queue = orderSubjectQueue(
+  it('sends a card failed on three separate days to the back, even failed last', () => {
+    const stack = subjectStack(
       [
-        subjectCard({ cardId: 'g1', externalId: 9, chapterId: 'generics', chapter: 'Generics' }),
-        subjectCard({ cardId: 'c2', externalId: 2 }),
-        subjectCard({ cardId: 'c1', externalId: 1 }),
+        working({ cardId: 'stubborn', externalId: 1, lastGrade: 1, failedDays: 4 }),
+        working({ cardId: 'shaky', externalId: 2, lastGrade: 1, failedDays: 2 }),
       ],
-      { subjectId: 'prog' },
+      scope(),
     )
-    expect(queue.map((card) => card.cardId)).toEqual(['c1', 'c2', 'g1'])
+    expect(stack.cards.map((card) => card.cardId)).toEqual(['shaky', 'stubborn'])
   })
 
-  it('leaves another subject out entirely', () => {
-    const queue = orderSubjectQueue(
+  it('keeps deck order inside a band, so related cards stay together', () => {
+    const stack = subjectStack(
       [
-        subjectCard({ cardId: 'mine', externalId: 1 }),
-        subjectCard({ cardId: 'theirs', externalId: 2, subjectId: 'caos' }),
+        working({ cardId: 'g1', externalId: 9, chapterId: 'generics', chapter: 'Generics' }),
+        working({ cardId: 'c2', externalId: 2 }),
+        working({ cardId: 'c1', externalId: 1 }),
       ],
-      { subjectId: 'prog' },
+      scope(),
     )
-    expect(queue.map((card) => card.cardId)).toEqual(['mine'])
-  })
-
-  it('excludes suspended cards, as the due queue does', () => {
-    const queue = orderSubjectQueue(
-      [
-        subjectCard({ cardId: 'live', externalId: 1 }),
-        subjectCard({ cardId: 'suspended', externalId: 2, suspended: true }),
-      ],
-      { subjectId: 'prog' },
-    )
-    expect(queue.map((card) => card.cardId)).toEqual(['live'])
+    expect(stack.cards.map((card) => card.cardId)).toEqual(['c1', 'c2', 'g1'])
   })
 
   it('orders deterministically when two cards share an external id', () => {
-    const queue = orderSubjectQueue(
-      [subjectCard({ cardId: 'b', externalId: 1 }), subjectCard({ cardId: 'a', externalId: 1 })],
-      { subjectId: 'prog' },
+    const cards = [working({ cardId: 'b', externalId: 1 }), working({ cardId: 'a', externalId: 1 })]
+    expect(subjectStack(cards, scope()).cards.map((card) => card.cardId)).toEqual(['a', 'b'])
+    expect(subjectStack([...cards].reverse(), scope()).cards.map((c) => c.cardId)).toEqual([
+      'a',
+      'b',
+    ])
+  })
+})
+
+describe('what the stack holds back (FR-146)', () => {
+  it('sets aside a card at criterion that is not due, and counts it', () => {
+    const stack = subjectStack(
+      [
+        subjectCard({ cardId: 'resting', externalId: 1 }),
+        working({ cardId: 'working', externalId: 2 }),
+      ],
+      scope(),
     )
-    expect(queue.map((card) => card.cardId)).toEqual(['a', 'b'])
+    expect(stack.cards.map((card) => card.cardId)).toEqual(['working'])
+    expect(stack.setAside).toBe(1)
+  })
+
+  it('keeps a card at criterion that is due today', () => {
+    const stack = subjectStack(
+      [subjectCard({ cardId: 'due', externalId: 1, dueAt: '2026-11-14T22:00:00.000Z' })],
+      scope(),
+    )
+    expect(stack.cards.map((card) => card.cardId)).toEqual(['due'])
+    expect(stack.setAside).toBe(0)
+  })
+
+  it('keeps a card short of criterion however far off its due date is', () => {
+    const stack = subjectStack([working({ cardId: 'unlearned', externalId: 1 })], scope())
+    expect(stack.cards).toHaveLength(1)
+    expect(stack.setAside).toBe(0)
+  })
+
+  it('returns a card to the first band once it is failed again', () => {
+    // What the view does on a failure — the count restarts — seen from here.
+    const stack = subjectStack(
+      [
+        working({ cardId: 'relapsed', externalId: 9, lastGrade: 1, failedDays: 1 }),
+        subjectCard({ cardId: 'resting', externalId: 1 }),
+        working({ cardId: 'held', externalId: 2 }),
+      ],
+      scope(),
+    )
+    expect(stack.cards.map((card) => card.cardId)).toEqual(['relapsed', 'held'])
+    expect(stack.setAside).toBe(1)
+  })
+
+  it('holds nothing back on the day before the exam (FR-147)', () => {
+    const stack = subjectStack(
+      [
+        subjectCard({ cardId: 'resting', externalId: 1 }),
+        working({ cardId: 'working', externalId: 2 }),
+      ],
+      scope({ now: new Date('2026-12-13T09:00:00.000Z') }),
+    )
+    // Same band, so deck order decides: the resting card is simply back in.
+    expect(stack.cards.map((card) => card.cardId)).toEqual(['resting', 'working'])
+    expect(stack.setAside).toBe(0)
+  })
+
+  it('holds cards back again two days out, and on the exam day itself', () => {
+    const twoDays = subjectStack(
+      [subjectCard({ cardId: 'resting', externalId: 1 })],
+      scope({ now: new Date('2026-12-12T09:00:00.000Z') }),
+    )
+    const examDay = subjectStack(
+      [subjectCard({ cardId: 'resting', externalId: 1 })],
+      scope({ now: new Date('2026-12-14T09:00:00.000Z') }),
+    )
+    expect(twoDays.setAside).toBe(1)
+    expect(examDay.setAside).toBe(1)
+  })
+
+  it('sets nothing aside in a subject with no exam date', () => {
+    const stack = subjectStack(
+      [subjectCard({ cardId: 'resting', externalId: 1 })],
+      scope({ examDate: null }),
+    )
+    expect(stack.setAside).toBe(1)
+    expect(stack.cards).toHaveLength(0)
+  })
+})
+
+describe('what the stack excludes outright', () => {
+  it('excludes suspended cards, and does not count them as set aside', () => {
+    const stack = subjectStack(
+      [
+        working({ cardId: 'live', externalId: 1 }),
+        working({ cardId: 'suspended', externalId: 2, suspended: true }),
+      ],
+      scope(),
+    )
+    expect(stack.cards.map((card) => card.cardId)).toEqual(['live'])
+    expect(stack.setAside).toBe(0)
+  })
+
+  it('keeps to the chapter asked for', () => {
+    const stack = subjectStack(
+      [
+        working({ cardId: 'in', externalId: 1 }),
+        working({ cardId: 'out', externalId: 2, chapterId: 'generics', chapter: 'Generics' }),
+      ],
+      scope({ chapterId: 'collections' }),
+    )
+    expect(stack.cards.map((card) => card.cardId)).toEqual(['in'])
+  })
+
+  it('leaves another subject out entirely', () => {
+    const stack = subjectStack(
+      [
+        working({ cardId: 'mine', externalId: 1 }),
+        working({ cardId: 'theirs', externalId: 2, subjectId: 'caos' }),
+      ],
+      scope(),
+    )
+    expect(stack.cards.map((card) => card.cardId)).toEqual(['mine'])
+  })
+})
+
+describe('when there is nothing left to do', () => {
+  it('names the day the first resting card comes back', () => {
+    const stack = subjectStack(
+      [
+        subjectCard({ cardId: 'later', externalId: 1, dueAt: '2026-12-01T09:00:00.000Z' }),
+        subjectCard({ cardId: 'sooner', externalId: 2, dueAt: '2026-11-20T09:00:00.000Z' }),
+      ],
+      scope(),
+    )
+    expect(stack.cards).toHaveLength(0)
+    expect(stack.setAside).toBe(2)
+    expect(stack.returns).toBe('2026-11-20T09:00:00.000Z')
+  })
+
+  it('has no return date when nothing is resting', () => {
+    const stack = subjectStack([working({ cardId: 'a', externalId: 1 })], scope())
+    expect(stack.returns).toBeNull()
   })
 })

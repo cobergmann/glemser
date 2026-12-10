@@ -9,10 +9,13 @@
  * screen for. A second ordering here would be a second opinion about which
  * exam matters most.
  *
- * Due counts come from `getSessionQueue`, not from a count query of their own.
- * A number on the home screen that disagreed with the cards the session serves
- * would be exactly the overstatement the constitution's fifth principle
- * forbids, and two queries drift the moment the ordering rules change.
+ * The per-subject figure comes from `getSubjectStacks`, which runs the same
+ * `subjectStack` the session itself runs. A number on the home screen that
+ * disagreed with the cards the session serves would be exactly the
+ * overstatement the constitution's fifth principle forbids, and two queries
+ * drift the moment the rules change. Since spec 028 it is the size of the
+ * stack, not the cards FSRS has due: a card short of criterion is studied
+ * whatever its due date, so "due today" was no longer the sitting (FR-148).
  *
  * There is no daily target any more (FR-042 retired). A quota across the day
  * said nothing about the sitting the learner is actually in, and in a shortfall
@@ -28,7 +31,7 @@ import { requireLearner } from '@/lib/auth/session'
 import { createClient } from '@/lib/supabase/server'
 import { learnerTimeZone } from '@/lib/review/store'
 import { selectAllRows } from '@/lib/supabase/page'
-import { getSessionQueue } from '@/lib/actions/getSessionQueue'
+import { getSubjectStacks } from '@/lib/actions/getSessionQueue'
 import { getReadiness } from '@/lib/actions/getReadiness'
 import { streak } from '@/lib/activity/streak'
 import { calendarDaysBetween, localDay } from '@/lib/day'
@@ -42,8 +45,8 @@ export type EntrySubject = {
   examined: boolean
   confident: number
   total: number
-  /** Cards of this subject the scheduler has due today. */
-  due: number
+  /** Cards this subject's next sitting holds (FR-148). */
+  stack: number
 }
 
 export type EntryState = {
@@ -66,8 +69,8 @@ export async function getEntryState(): Promise<EntryState> {
   const now = new Date()
   const today = localDay(now, timeZone)
 
-  const [queue, readiness, activity, { data, error }] = await Promise.all([
-    getSessionQueue({ mode: 'scheduled' }),
+  const [stacks, readiness, activity, { data, error }] = await Promise.all([
+    getSubjectStacks(),
     getReadiness(),
     // Days with at least one scheduled review, most recent first. Days with
     // none are absent rather than zero, which is what the streak walk reads.
@@ -101,11 +104,6 @@ export async function getEntryState(): Promise<EntryState> {
         }
       : null
 
-  const dueBySubject = new Map<string, number>()
-  for (const queued of queue) {
-    dueBySubject.set(queued.subjectId, (dueBySubject.get(queued.subjectId) ?? 0) + 1)
-  }
-
   const subjects: EntrySubject[] = readiness.map((subject) => ({
     subjectId: subject.subjectId,
     subject: subject.subject,
@@ -114,7 +112,7 @@ export async function getEntryState(): Promise<EntryState> {
     examined: subject.examined,
     confident: subject.confident,
     total: subject.total,
-    due: dueBySubject.get(subject.subjectId) ?? 0,
+    stack: stacks[subject.subjectId] ?? 0,
   }))
 
   const run = streak(

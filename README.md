@@ -12,8 +12,8 @@ Read the spec before changing behaviour.
 
 All nine phases of the plan are built, bar one task that cannot be done yet — the last
 paragraph of this section says which and why. The application works: a signed-in learner opens
-it, sees what is due, and grades cards whose next review never falls after that subject's
-exam. The schema and its RLS policies, the scheduler core, the CSV import and the
+it, sees what each subject has to study today, and grades cards whose next review never falls
+after that subject's exam. The schema and its RLS policies, the scheduler core, the CSV import and the
 `pnpm seed` command are in place. The deployment at <https://glemser.vercel.app> serves the
 sign-in screen and its database now holds the full schema, but no signed-in session has been run
 against it — treat the hosted side as unverified rather than confirmed.
@@ -47,13 +47,28 @@ no back button anywhere on the screen, so every signed-in page carries a navigat
 the top — Home, Readiness, Import, Settings — a session included. Leaving a card is a tap,
 not an edge swipe the learner has to already know about.
 
-A session is a subject. The entry screen lists the subjects nearest exam first, and a tap on
-one opens `/study/<subjectId>` with every card in that subject, due or not. Inside, the
-session runs the way a deck of physical cards does: it shows each card once, the grade sorts
-it into the pile that is cleared or the pile going again, and at the end of the pass the pile
-going again is named and picked up as the next pass. Both piles are on screen the whole time.
-The session ends when the pile is empty, or when too few cards are left in it to space them
+A session is a subject. The entry screen lists the subjects nearest exam first, with the size
+of the stack each one will serve, and a tap opens `/study/<subjectId>`. Inside, the session
+runs the way a deck of physical cards does: it shows each card once, the grade sorts it into
+the pile that is cleared or the pile going again, and at the end of the pass the pile going
+again is named and picked up as the next pass. Both piles are on screen the whole time. The
+session ends when the pile is empty, or when too few cards are left in it to space them
 honestly — and it says which of the two ended it. Cards left over open the next sitting.
+
+**The stack is built from how the last sittings went.** It is ordered by prospect: what was
+missed last time first, then cards never seen, then cards being held, and last the cards missed
+on three or more separate days — a card nearly recalled is a better use of a minute before an
+exam than one that has been missed again and again, and the stubborn card still gets its turn.
+A card that has been recalled correctly on **three separate days**, with no failure since, has
+reached criterion and rests until FSRS asks for it again; a card short of that is in the stack
+whatever its due date says. The session states how many cards are resting before the first
+card, rather than quietly serving a shorter stack. On the day before a subject's exam nothing
+is held back and the stack is the whole subject.
+
+Three separate days rather than three recalls, because that is the comparison the evidence
+turns on: three correct recalls massed into one session returned 26% at a week, and one correct
+recall in each of three sessions returned 68% (Rawson et al., 2018). The count restarts when a
+card is missed.
 
 A session survives being interrupted. The arrangement — which pass, which cards are in it, how
 far through, and the grades given in it — is stored with each grade and picked up when the
@@ -454,11 +469,20 @@ cross-axis stretch. Without `w-full` the column takes its width from whatever is
 which is how a card used to widen the moment its answer was revealed. The regression test for
 that is in [`tests/e2e/study.spec.ts`](tests/e2e/study.spec.ts).
 
-### What "confident" means
+### What "confident" and "learned" mean
 
-`card_confidence` and `card_coverage` are SQL views, and they are the only definitions of
-confident and covered in the project — [`lib/readiness/compute.ts`](lib/readiness/compute.ts)
-reads them rather than re-deriving them, so the two cannot drift apart.
+`card_confidence`, `card_coverage` and `card_criterion` are SQL views, and they are the only
+definitions of confident, covered and learned in the project —
+[`lib/readiness/compute.ts`](lib/readiness/compute.ts) and
+[`lib/scheduler/queue.ts`](lib/scheduler/queue.ts) read them rather than re-deriving them, so
+they cannot drift apart.
+
+Confident and learned are different claims and are not interchangeable. **Confident** is a
+scheduling fact: an interval of 21 days or more. During the run-up to an exam the clamp caps
+every interval at the days remaining, so the confident count falls as the exam approaches and
+cannot be made to rise — that is the clamp being honest, not a loss of knowledge.
+**Learned** is a retrieval fact: three correct recalls on three separate days, which is what
+decides whether a card may rest, and it keeps working in the last week when confident cannot.
 
 Two rules there are easy to get backwards, and both come from the spec. A suspended card still
 counts as **not confident** and stays in the subject's total (FR-008); it is left out of the

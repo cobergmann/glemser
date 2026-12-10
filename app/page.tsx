@@ -60,14 +60,17 @@ export default async function Home() {
                   </span>
                 </span>
                 <StackMeter confident={subject.confident} total={subject.total} />
-                {/* Due is what the scheduler has ready today. A pile session
-                    takes the whole subject, so this is information for
-                    choosing between subjects and never a cap on the session. */}
-                {subject.due > 0 && (
-                  <span className="text-xs opacity-60" data-testid="subject-due">
-                    {subject.due === 1 ? '1 card due today' : `${subject.due} cards due today`}
-                  </span>
-                )}
+                {/* The stack this subject will serve, which is the number
+                    worth having when choosing between subjects (FR-148). Not
+                    "due today": a card short of criterion is studied whatever
+                    its due date says, and a card that has reached it rests. */}
+                <span className="text-xs opacity-60" data-testid="subject-stack">
+                  {subject.stack === 0
+                    ? 'nothing to study today'
+                    : subject.stack === 1
+                      ? '1 card in today\u2019s stack'
+                      : `${subject.stack} cards in today’s stack`}
+                </span>
               </Link>
             </li>
           ))}
