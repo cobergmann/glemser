@@ -44,14 +44,14 @@ The timezone grouping is `daily_activity`'s, so "a separate day" means the same 
 
 ## Shape of the change
 
-| Area      | File                                               | Change                                                                                   |
-| --------- | -------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| View      | `supabase/migrations/*_card_criterion.sql`         | New. `correct_days` since the last failure, `failed_days`, `at_criterion`.               |
-| Ordering  | `lib/scheduler/queue.ts`                           | `subjectStack`: bands, set-aside, the full-pass day. `orderDueQueue` deleted.            |
-| Queue     | `lib/actions/getSessionQueue.ts`                   | Reads `card_criterion`; returns `{ cards, setAside }`. `mode: 'scheduled'` deleted.      |
-| Entry     | `lib/actions/getEntryState.ts`                     | Per-subject stack sizes from one load, replacing the due count.                          |
-| Screens   | `app/page.tsx`, `app/study/[subjectId]/page.tsx`   | "in today's stack" instead of "due today"; the set-aside line; the learned-subject case. |
-| Runner    | `app/study/session.tsx`                            | States the stack and what was set aside, on the opening pass.                            |
+| Area     | File                                             | Change                                                                                   |
+| -------- | ------------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| View     | `supabase/migrations/*_card_criterion.sql`       | New. `correct_days` since the last failure, `failed_days`, `at_criterion`.               |
+| Ordering | `lib/scheduler/queue.ts`                         | `subjectStack`: bands, set-aside, the full-pass day. `orderDueQueue` deleted.            |
+| Queue    | `lib/actions/getSessionQueue.ts`                 | Reads `card_criterion`; returns `{ cards, setAside }`. `mode: 'scheduled'` deleted.      |
+| Entry    | `lib/actions/getEntryState.ts`                   | Per-subject stack sizes from one load, replacing the due count.                          |
+| Screens  | `app/page.tsx`, `app/study/[subjectId]/page.tsx` | "in today's stack" instead of "due today"; the set-aside line; the learned-subject case. |
+| Runner   | `app/study/session.tsx`                          | States the stack and what was set aside, on the opening pass.                            |
 
 ## Testing
 

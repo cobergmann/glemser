@@ -1,9 +1,9 @@
 /**
  * T013: the derived views.
  *
- * These views are the single definition of "confident", "covered" and "a day's
- * activity". Every figure the learner sees comes from them, so they are tested
- * directly rather than through the application.
+ * These views are the single definition of "confident", "covered", "learned"
+ * and "a day's activity". Every figure the learner sees comes from them, so
+ * they are tested directly rather than through the application.
  */
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -73,6 +73,117 @@ describe('card_confidence', () => {
       // No scheduling state yet, so the card does not appear at all.
       expect(rows).toHaveLength(0)
     })
+  })
+})
+
+describe('card_criterion', () => {
+  /** Noon UTC is inside the same London day all year, as `daily_activity`'s
+   * own fixtures rely on, so these days are the days the view groups into. */
+  const at = (day: string) => `${day}T12:00:00Z`
+
+  async function recall(cardId: string, day: string, grade = 3): Promise<void> {
+    await addReview(learnerId, cardId, { grade, mode: 'scheduled', reviewedAt: at(day) })
+  }
+
+  async function criterionFor(cardIds: string[]) {
+    return asLearner(learnerId, async (client) => {
+      const { rows } = await client.query<{
+        card_id: string
+        correct_days: string
+        failed_days: string
+        at_criterion: boolean
+      }>(
+        `select card_id, correct_days, failed_days, at_criterion
+         from card_criterion where card_id = any($1::uuid[])`,
+        [cardIds],
+      )
+      return new Map(rows.map((row) => [row.card_id, row]))
+    })
+  }
+
+  it('reaches criterion on the third separate day and not before', async () => {
+    const deck = await seedDeck({ examDate: null, cardCount: 2 })
+    const [third, second] = deck.cardIds
+
+    await recall(third, '2026-11-10')
+    await recall(third, '2026-11-11')
+    await recall(third, '2026-11-12')
+    await recall(second, '2026-11-10')
+    await recall(second, '2026-11-11')
+
+    const byCard = await criterionFor(deck.cardIds)
+    expect(byCard.get(third)?.at_criterion).toBe(true)
+    expect(Number(byCard.get(third)?.correct_days)).toBe(3)
+    expect(byCard.get(second)?.at_criterion).toBe(false)
+    expect(Number(byCard.get(second)?.correct_days)).toBe(2)
+  })
+
+  it('counts three recalls in one day as one day', async () => {
+    const deck = await seedDeck({ examDate: null, cardCount: 1 })
+    const [massed] = deck.cardIds
+
+    // The 26% condition in Rawson et al. (2018), which the criterion refuses
+    // to credit: three correct recalls, one sitting.
+    await addReview(learnerId, massed, {
+      grade: 3,
+      mode: 'scheduled',
+      reviewedAt: '2026-11-10T09:00:00Z',
+    })
+    await addReview(learnerId, massed, {
+      grade: 3,
+      mode: 'scheduled',
+      reviewedAt: '2026-11-10T12:00:00Z',
+    })
+    await addReview(learnerId, massed, {
+      grade: 4,
+      mode: 'scheduled',
+      reviewedAt: '2026-11-10T15:00:00Z',
+    })
+
+    const byCard = await criterionFor(deck.cardIds)
+    expect(Number(byCard.get(massed)?.correct_days)).toBe(1)
+    expect(byCard.get(massed)?.at_criterion).toBe(false)
+  })
+
+  it('restarts the count after a failure and counts the failed day', async () => {
+    const deck = await seedDeck({ examDate: null, cardCount: 1 })
+    const [relapsed] = deck.cardIds
+
+    await recall(relapsed, '2026-11-10')
+    await recall(relapsed, '2026-11-11')
+    await recall(relapsed, '2026-11-12')
+    await recall(relapsed, '2026-11-13', 1)
+    await recall(relapsed, '2026-11-14')
+
+    const byCard = await criterionFor(deck.cardIds)
+    expect(Number(byCard.get(relapsed)?.correct_days)).toBe(1)
+    expect(Number(byCard.get(relapsed)?.failed_days)).toBe(1)
+    expect(byCard.get(relapsed)?.at_criterion).toBe(false)
+  })
+
+  it('counts Hard as a failure, and ignores drills entirely', async () => {
+    const deck = await seedDeck({ examDate: null, cardCount: 2 })
+    const [hard, drilled] = deck.cardIds
+
+    await recall(hard, '2026-11-10')
+    await recall(hard, '2026-11-11', 2)
+    await addReview(learnerId, drilled, {
+      grade: 4,
+      mode: 'drill',
+      reviewedAt: at('2026-11-10'),
+    })
+
+    const byCard = await criterionFor(deck.cardIds)
+    expect(Number(byCard.get(hard)?.correct_days)).toBe(0)
+    expect(Number(byCard.get(hard)?.failed_days)).toBe(1)
+    // A drill writes history and achieves nothing, so there is no row at all.
+    expect(byCard.has(drilled)).toBe(false)
+  })
+
+  it('has no row for a card never reviewed', async () => {
+    const deck = await seedDeck({ examDate: null, cardCount: 1 })
+    const byCard = await criterionFor(deck.cardIds)
+    expect(byCard.size).toBe(0)
   })
 })
 

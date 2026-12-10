@@ -13,7 +13,13 @@
  */
 
 import { expect, test } from '@playwright/test'
-import { cardState, closeDb, reviewCount, signedInLearner } from './helpers/learner'
+import {
+  cardState,
+  closeDb,
+  recordScheduledReviews,
+  reviewCount,
+  signedInLearner,
+} from './helpers/learner'
 
 /** A local calendar date `days` from today, as `YYYY-MM-DD`. */
 function inDays(days: number): string {
@@ -248,11 +254,12 @@ test('scenario 5: with nothing due the subject is still there to be studied', as
 
   await page.goto('/')
 
-  // No all-clear screen any more: a subject session takes the whole subject,
-  // so there is always something to study and the due line is information for
-  // choosing between subjects rather than a gate (FR-128).
+  // No all-clear screen any more, and a card not due for a fortnight is still
+  // in the stack: nothing has been recalled on three separate days, so there
+  // is no criterion behind it and FR-146 rests a card on what it has banked
+  // rather than on a due date.
   await expect(page.getByTestId('subject-link')).toContainText('Programming')
-  await expect(page.getByTestId('subject-due')).toBeHidden()
+  await expect(page.getByTestId('subject-stack')).toHaveText('1 card in today’s stack')
 })
 
 test('scenario 6: a grade given before the app is closed is already saved', async ({
@@ -353,4 +360,41 @@ test('a grade survives the page being left before it was flushed', async ({ page
   await page.goto('/')
 
   await expect.poll(async () => reviewCount(learner.id), { timeout: 15_000 }).toBe(1)
+})
+
+test('a card at criterion rests, and the stack says how many are resting', async ({
+  page,
+  context,
+}) => {
+  const learner = await signedInLearner(context, [
+    {
+      name: 'Programming',
+      examDate: inDays(30),
+      cards: [
+        {
+          question: 'Learned question',
+          answer: 'Learned answer',
+          due: new Date(Date.now() + 5 * 86_400_000).toISOString(),
+          lastGrade: 3,
+        },
+        { question: 'Open question', answer: 'Open answer', due: hoursAgo(1) },
+      ],
+    },
+  ])
+
+  // Three separate days of correct recall is the criterion (FR-145), and the
+  // card is not due today, so it rests (FR-146).
+  const [learned] = learner.subjects[0].cards
+  await recordScheduledReviews(learner.id, learned.cardId, [inDays(-4), inDays(-3), inDays(-2)])
+
+  await page.goto('/')
+  await expect(page.getByTestId('subject-stack')).toHaveText('1 card in today\u2019s stack')
+
+  // And the session says so before the first card rather than quietly serving
+  // a shorter stack (FR-148).
+  await page.goto(`/study/${learner.subjects[0].subjectId}`)
+  await expect(page.getByTestId('stack-set-aside')).toHaveText(
+    '1 in today\u2019s stack · 1 card resting',
+  )
+  await expect(page.getByText('Open question')).toBeVisible()
 })

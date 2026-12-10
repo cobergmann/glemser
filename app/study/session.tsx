@@ -72,12 +72,24 @@ type Props = {
    * has already been filtered against the cards still on offer.
    */
   resume?: ResumedPosition | null
+  /**
+   * Cards of this subject resting at criterion (FR-146). Stated before the
+   * first card, because a stack that is quietly shorter than the subject is
+   * the kind of claim spec 023 refused to make without saying so (FR-148).
+   */
+  setAside?: number
 }
 
 /** Every grade is a scheduled review now that the drill is gone (FR-138). */
 const MODE = 'scheduled' as const
 
-export function StudySession({ initialQueue, subjectId, baseline = [], resume }: Props) {
+export function StudySession({
+  initialQueue,
+  subjectId,
+  baseline = [],
+  resume,
+  setAside = 0,
+}: Props) {
   // Every card of the subject, so a later pass can be rebuilt from the ids
   // `sortPass` returns without another request — and so a resumed pass can be
   // rebuilt from the ids that were stored. A memo rather than a ref: the
@@ -488,6 +500,12 @@ export function StudySession({ initialQueue, subjectId, baseline = [], resume }:
             {passNumber > 1 && <span data-testid="pass-number"> · pass {passNumber}</span>}
           </span>
         </div>
+        {passNumber === 1 && setAside > 0 && (
+          <p className="text-xs opacity-60" data-testid="stack-set-aside">
+            {initialQueue.length} in today&rsquo;s stack ·{' '}
+            {setAside === 1 ? '1 card resting' : `${setAside} cards resting`}
+          </p>
+        )}
       </header>
 
       <CardFace label="Question">{card.question}</CardFace>

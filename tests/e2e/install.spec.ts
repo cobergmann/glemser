@@ -66,7 +66,7 @@ test('T048: the worker activates and the session survives a relaunch', async ({
   await signedInLearner(context, [{ name: 'Programming', examDate: null, cards: CARDS }])
 
   await page.goto('/')
-  await expect(page.getByTestId('subject-due')).toHaveText('2 cards due today')
+  await expect(page.getByTestId('subject-stack')).toHaveText('2 cards in today’s stack')
 
   const active = await page.evaluate(async () => {
     const registration = await navigator.serviceWorker.ready
@@ -77,7 +77,7 @@ test('T048: the worker activates and the session survives a relaunch', async ({
   // A standalone launch is a fresh load of start_url with the worker already
   // installed. The session lives in cookies, so it should still be there.
   await page.goto('/')
-  await expect(page.getByTestId('subject-due')).toHaveText('2 cards due today')
+  await expect(page.getByTestId('subject-stack')).toHaveText('2 cards in today’s stack')
   // The way into a session is the subject itself (FR-136). There is no Study
   // link on the entry screen any more, and no global due total above it.
   await expect(page.getByTestId('subject-link')).toContainText('Programming')
@@ -146,10 +146,12 @@ test('T049: a card graded on one device is no longer due on another', async ({
     await signInAs(phone, learner.credentials)
     const phonePage = await phone.newPage()
 
-    // The due count is per subject now, and it is where the other device's
-    // grade shows up: one of the two is no longer due anywhere.
+    // One account, two devices. The stack is not where the other device's
+    // grade shows up any more: one correct recall is not criterion, so the
+    // card is still in today's stack (FR-145). The day it counted towards is.
     await phonePage.goto('/')
-    await expect(phonePage.getByTestId('subject-due')).toHaveText('1 card due today')
+    await expect(phonePage.getByTestId('subject-stack')).toHaveText('2 cards in today’s stack')
+    await expect(phonePage.getByTestId('streak')).toContainText('Today is counted')
   } finally {
     await phone.close()
   }
